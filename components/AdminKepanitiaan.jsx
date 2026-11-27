@@ -1,18 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { getAuthInstance, getDb } from '../lib/firebase';
+import { isiLog, refLog } from '../lib/audit';
 import { deleteBukti } from '../lib/upload';
 import { JENIS_KEGIATAN, KATEGORI_KELUAR, STATUS_KEGIATAN, hitung, newId, num, rentangTanggal, rupiah, strukturBaru, tglHariIni } from '../lib/kegiatan';
 import { muatProfil } from '../lib/profil';
 import KegiatanPanitia from './KegiatanPanitia';
 import KegiatanKas from './KegiatanKas';
 import KegiatanLaporan from './KegiatanLaporan';
+import KegiatanRapat from './KegiatanRapat';
 
 const WARNA = { Persiapan: 'bg-amber-100 text-amber-800', Berlangsung: 'bg-sky-100 text-sky-800', Selesai: 'bg-emerald-100 text-emerald-800' };
-const TABS = [['info', 'Info & RAB'], ['panitia', 'Panitia'], ['kas', 'Kas'], ['laporan', 'Laporan']];
+const TABS = [['info', 'Info & RAB'], ['panitia', 'Panitia'], ['rapat', 'Rapat'], ['kas', 'Kas'], ['laporan', 'Laporan']];
 
 function InfoRab({ k, onSaved }) {
   const ambil = (x) => ({ nama: x.nama || '', jenis: x.jenis || 'Lainnya', tanggal: x.tanggal || '', tanggalSelesai: x.tanggalSelesai || '', lokasi: x.lokasi || '', status: x.status || 'Persiapan' });
@@ -69,8 +71,8 @@ function InfoRab({ k, onSaved }) {
   );
 }
 
-function Detail({ k, profil, onBack, onChanged }) {
-  const [tab, setTab] = useState('kas');
+function Detail({ k, profil, onBack, onChanged, onBukaNotulen, tabAwal = 'kas' }) {
+  const [tab, setTab] = useState(tabAwal);
   const [kas, setKas] = useState([]);
   const [muat, setMuat] = useState(true);
   const [err, setErr] = useState('');
@@ -88,8 +90,21 @@ function Detail({ k, profil, onBack, onChanged }) {
   const hapus = async () => {
     if (!confirm(`Hapus kegiatan "${k.nama}" beserta seluruh catatan kas dan foto notanya? Tidak bisa dibatalkan.`)) return;
     try {
-      for (const x of kas) { await deleteDoc(doc(getDb(), 'panitia', k.id, 'kas', x.id)); if (x.bukti) await deleteBukti(x.bukti); }
-      await deleteDoc(doc(getDb(), 'panitia', k.id));
+      const db = getDb();
+      // Catatan kas dihapus per kelompok (batch, maks. 400 operasi). Bila ada yang gagal, kegiatan masih utuh dan aman diulang.
+      const refs = kas.map((x) => doc(db, 'panitia', k.id, 'kas', x.id));
+      for (let i = 0; i < refs.length; i += 400) {
+        const b = writeBatch(db);
+        refs.slice(i, i + 400).forEach((r) => b.delete(r));
+        await b.commit();
+      }
+      // Dokumen kegiatan + jejak audit ditulis bersama (atomik)
+      const b = writeBatch(db);
+      b.delete(doc(db, 'panitia', k.id));
+      b.set(refLog(), isiLog({ koleksi: 'panitia', aksi: 'hapus', docId: k.id, sebelum: { kegiatan: k.nama, tanggal: k.tanggal || '', catatanKas: String(kas.length) }, sumber: 'kepanitiaan' }));
+      await b.commit();
+      // Foto nota dibersihkan terakhir (gagal pun tidak mengembalikan data)
+      for (const x of kas) { if (x.bukti) await deleteBukti(x.bukti); }
       await onChanged();
       onBack();
     } catch (e) { alert(`Gagal menghapus: ${e.message}`); }
@@ -104,6 +119,7 @@ function Detail({ k, profil, onBack, onChanged }) {
       <div className="rounded-2xl bg-white p-4 shadow-sm">
         <p className="font-bold">{k.nama}</p>
         <p className="text-sm text-slate-500">{[rentangTanggal(k.tanggal, k.tanggalSelesai), k.lokasi].filter(Boolean).join(' · ')}</p>
+        {k.rapatAsal && <p className="text-xs text-slate-500">Dibentuk dari notulen: {k.rapatAsal}</p>}
       </div>
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-white p-1 shadow-sm">
         {TABS.map(([v, l]) => (
@@ -115,6 +131,7 @@ function Detail({ k, profil, onBack, onChanged }) {
         <>
           {tab === 'info' && <InfoRab k={k} onSaved={onChanged} />}
           {tab === 'panitia' && <KegiatanPanitia k={k} profil={profil} onSaved={onChanged} />}
+          {tab === 'rapat' && <KegiatanRapat k={k} onBukaNotulen={onBukaNotulen} />}
           {tab === 'kas' && <KegiatanKas k={k} kas={kas} h={h} onReload={memuat} />}
           {tab === 'laporan' && <KegiatanLaporan k={k} h={h} profil={profil} onSaved={onChanged} />}
         </>
@@ -123,9 +140,9 @@ function Detail({ k, profil, onBack, onChanged }) {
   );
 }
 
-export default function AdminKepanitiaan() {
+export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {} }) {
   const [list, setList] = useState(null);
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(awalId || null);
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
   const [baru, setBaru] = useState({ jenis: JENIS_KEGIATAN[0], nama: `${JENIS_KEGIATAN[0]} ${new Date().getFullYear()}`, tanggal: tglHariIni(), lokasi: '' });
   const [busy, setBusy] = useState(false);
@@ -157,7 +174,8 @@ export default function AdminKepanitiaan() {
   };
 
   const k = list?.find((x) => x.id === sel);
-  if (k) return <Detail k={k} profil={profil} onBack={() => setSel(null)} onChanged={muat} />;
+  if (sel && list === null) return <div className="flex justify-center py-8"><Loader2 className="animate-spin text-brand-700" /></div>;
+  if (k) return <Detail k={k} profil={profil} onBack={() => setSel(null)} onChanged={muat} onBukaNotulen={onBukaNotulen} tabAwal={awalId && k.id === awalId ? 'panitia' : 'kas'} />;
 
   return (
     <div className="space-y-5">
@@ -180,7 +198,7 @@ export default function AdminKepanitiaan() {
       <div className="space-y-3">
         {list?.map((x) => (
           <button key={x.id} onClick={() => setSel(x.id)} className="block w-full rounded-2xl bg-white p-4 text-left shadow-sm hover:bg-slate-50">
-            <p className="flex items-center gap-2 font-semibold">{x.nama}<span className={`rounded-full px-2 py-0.5 text-xs ${WARNA[x.status] || WARNA.Persiapan}`}>{x.status || 'Persiapan'}</span>{x.publik && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">Tautan aktif</span>}</p>
+            <p className="flex items-center gap-2 font-semibold">{x.nama}<span className={`rounded-full px-2 py-0.5 text-xs ${WARNA[x.status] || WARNA.Persiapan}`}>{x.status || 'Persiapan'}</span>{x.publik && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">Tautan aktif</span>}{x.notulenAsalId && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">Dari notulen</span>}</p>
             <p className="text-sm text-slate-500">{[rentangTanggal(x.tanggal, x.tanggalSelesai), x.lokasi].filter(Boolean).join(' · ') || '—'}{x.rab?.length ? ` · RAB ${rupiah(x.rab.reduce((s, r) => s + num(r.jumlah), 0))}` : ''}</p>
           </button>
         ))}

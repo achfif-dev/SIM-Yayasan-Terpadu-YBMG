@@ -6,7 +6,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
-import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool } from 'lucide-react';
+import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
 import { cekAdmin, isOwnerEmail } from '../../lib/admin';
@@ -14,6 +14,7 @@ import AdminAkses from '../../components/AdminAkses';
 import AdminCadangan from '../../components/AdminCadangan';
 import AdminStatistik from '../../components/AdminStatistik';
 import AdminKepanitiaan from '../../components/AdminKepanitiaan';
+import AdminNotulen from '../../components/AdminNotulen';
 import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
 import AdminAset from '../../components/AdminAset';
@@ -762,6 +763,7 @@ const TABS = [
   { id: 'pengurus', label: 'Pengurus', icon: Users, grup: 'lembaga' },
   { id: 'aset', label: 'Tanda Tangan & Stempel', icon: PenTool, grup: 'lembaga' },
   { id: 'kas', label: 'Kas', icon: Wallet, grup: 'keuangan' },
+  { id: 'notulen', label: 'Notulen Rapat', icon: FileText, grup: 'konten' },
   { id: 'kepanitiaan', label: 'Kepanitiaan', icon: ClipboardList, grup: 'konten' },
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan' },
@@ -787,6 +789,8 @@ export default function AdminPage() {
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState('profil');
   const [menuBuka, setMenuBuka] = useState(false);
+  // Lompat antar modul: dari kepanitiaan ke notulen asalnya, dan sebaliknya (string kosong = tidak ada yang dipilih)
+  const [fokus, setFokus] = useState({ notulen: '', kegiatan: '' });
 
   // Menu samping: tutup dengan Esc, dan kunci scroll halaman saat terbuka
   useEffect(() => {
@@ -798,7 +802,9 @@ export default function AdminPage() {
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = lama; };
   }, [menuBuka]);
 
-  const pilihTab = (id) => { setTab(id); setMenuBuka(false); window.scrollTo({ top: 0 }); };
+  const pilihTab = (id) => { setFokus({ notulen: '', kegiatan: '' }); setTab(id); setMenuBuka(false); window.scrollTo({ top: 0 }); };
+  const bukaNotulen = (id) => { setFokus({ notulen: id, kegiatan: '' }); setTab('notulen'); setMenuBuka(false); window.scrollTo({ top: 0 }); };
+  const bukaKegiatan = (id) => { setFokus({ notulen: '', kegiatan: id }); setTab('kepanitiaan'); setMenuBuka(false); window.scrollTo({ top: 0 }); };
 
   useEffect(() => {
     let batal = false;
@@ -902,7 +908,8 @@ export default function AdminPage() {
             renderItem={(m) => (<><p className="font-semibold">#{m.urutan} {m.nama}</p><p className="text-slate-500">{m.jabatan} · {m.divisi}</p></>)} />
         )}
         {tab === 'kas' && <KasTab />}
-        {tab === 'kepanitiaan' && <AdminKepanitiaan />}
+        {tab === 'notulen' && <AdminNotulen key={fokus.notulen || 'daftar'} awalId={fokus.notulen} onBukaKepanitiaan={bukaKegiatan} />}
+        {tab === 'kepanitiaan' && <AdminKepanitiaan key={fokus.kegiatan || 'daftar'} awalId={fokus.kegiatan} onBukaNotulen={bukaNotulen} />}
         {tab === 'undangan' && <AdminUndangan />}
         {tab === 'aset' && <AdminAset isOwner={isOwnerEmail(user?.email)} />}
         {tab === 'donatur' && <AdminDonatur />}

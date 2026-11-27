@@ -55,7 +55,10 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
     setBusy(true);
     setMsg('');
     try {
-      const data = JSON.parse(JSON.stringify({ ...u, judul: String(u.judul || '').trim() || `Undangan ${u.acara}`, updatedAt: undefined }));
+      // Metadata server dibuang dulu: Timestamp yang melewati JSON.stringify berubah menjadi objek biasa {seconds, nanoseconds},
+      // sehingga createdAt dokumen lama rusak saat undangan disimpan ulang.
+      const { id: _id, createdAt: _ca, createdBy: _cb, updatedAt: _ua, updatedBy: _ub, ...isiUndangan } = u; // eslint-disable-line no-unused-vars
+      const data = JSON.parse(JSON.stringify({ ...isiUndangan, judul: String(u.judul || '').trim() || `Undangan ${u.acara}` }));
       const me = getAuthInstance().currentUser?.email || '';
       if (docId) await updateDoc(doc(getDb(), 'undangan', docId), { ...data, updatedAt: serverTimestamp(), updatedBy: me });
       else { const ref = await addDoc(collection(getDb(), 'undangan'), { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me }); setDocId(ref.id); }

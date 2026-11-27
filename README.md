@@ -143,3 +143,17 @@ Isi `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` (reCAPTCHA v3) lalu pantau di Firebase Cons
 
 **Belum dikerjakan**
 Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya di UI (rules tidak bisa membedakan pemilik); CSP baru terpasang sebagai *Report-Only* (`next.config.mjs`): pantau Console browser beberapa hari, perbaiki sumber yang terlaporkan, lalu ganti nama header menjadi `Content-Security-Policy`; CSP ketat tanpa `unsafe-inline` butuh nonce untuk skrip tema.
+
+## Notulen Rapat (terintegrasi dengan Kepanitiaan)
+- **Admin → Notulen Rapat**: catat rapat (jenis, tanggal, tempat, pimpinan, notulis), daftar hadir (bisa diambil dari Pengurus), agenda, pembahasan, **keputusan**, tindak lanjut, dan rapat berikutnya. Bagikan lewat teks WhatsApp atau **PDF** (kop yayasan, tanda tangan & stempel dari menu Tanda Tangan & Stempel).
+- **Keputusan kepanitiaan** berisi info kegiatan, susunan panitia, dan RAB. Setelah notulen berstatus **Final**, tombol **Terapkan ke Kepanitiaan** (1) membuat kegiatan baru di Admin → Kepanitiaan dengan ID tetap `n_<notulen>_<keputusan>` atau (2) menggabungkan perubahan susunan/RAB ke kegiatan yang sudah ada. Semuanya satu `writeBatch` atomik bersama jejak di `audit_log`.
+- **Aman diulang**: tidak ada kegiatan ganda; nama yang sudah terisi tidak pernah dikosongkan; jabatan tunggal (Ketua, Bendahara, dst.) yang berganti orang ditampilkan sebagai konfirmasi sebelum diterapkan. Menghapus orang dari panitia tetap dilakukan di tab Panitia. Kegiatan hasil penerapan tidak publik sampai admin mengaktifkannya.
+- **Privasi**: koleksi `notulen` hanya bisa dibaca admin. Hanya hasil keputusan yang disalin ke `panitia` (yang bisa dibagikan publik); pembahasan, daftar hadir, dan tindak lanjut tidak ikut.
+- Tab **Rapat** pada tiap kegiatan menampilkan notulen terkait dan tombol lompat ke notulennya; dari notulen ada tombol lompat ke kepanitiaan.
+- Notulen ikut **Cadangan & pemulihan**. Logika murni di `lib/notulen.js`, penerapan di `lib/notulenKegiatan.js`, tes di `tests/notulen.test.js`.
+- **Wajib**: publikasikan ulang `firestore.rules` (aturan baru `notulen` dan validasi `panitia`).
+
+### Perbaikan hasil audit (27 November 2026)
+- `panitia` kini divalidasi di rules (nama wajib, `publik` boolean, susunan/RAB berupa daftar); sebelumnya semua tulisan admin diterima apa adanya.
+- Hapus kegiatan kini bertahap per batch, dokumen kegiatan dan jejak audit ditulis atomik (sebelumnya hapus satu per satu tanpa jejak, bisa menyisakan data yatim).
+- Menyimpan ulang Undangan tidak lagi merusak `createdAt` (Timestamp berubah menjadi objek biasa lewat `JSON.stringify`).
