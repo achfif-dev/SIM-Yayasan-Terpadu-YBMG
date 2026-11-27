@@ -8,6 +8,8 @@ import { bukaWA, salinTeks } from '../lib/bagikan';
 import { newId, teksStruktur } from '../lib/kegiatan';
 import { pdfStruktur } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
+import PilihTanda from './PilihTanda';
+import { siapkanTanda } from '../lib/aset';
 
 // Beri tiap seksi identitas tetap (_sid) saat data dimuat, supaya nama seksi bisa diketik bebas
 // (dikosongkan, diberi spasi, dll.) tanpa baris-barisnya "lepas" dari seksinya. _sid tidak disimpan.
@@ -35,6 +37,7 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
   const [seksiBaru, setSeksiBaru] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pilihTanda, setPilihTanda] = useState({});
   useEffect(() => { setRows(denganSid(k.struktur)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ubah = (id, patch) => setRows((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -96,7 +99,8 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
           <button type="button" className="btn" onClick={() => bukaWA(teks)}><MessageCircle size={14} /> Kirim lewat WhatsApp</button>
           <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
         </div>
-        <PdfAksi buat={() => pdfStruktur({ profil, k: kk })} teks={teks} versi={versi} label="Buat PDF susunan panitia" />
+        <PilihTanda kunci="struktur" slots={[{ id: 'ketua', label: 'Ketua Panitia' }]} value={pilihTanda} onChange={setPilihTanda} />
+        <PdfAksi buat={async () => pdfStruktur({ profil, k: kk, tanda: await siapkanTanda(pilihTanda) })} teks={teks} versi={`${versi}|${JSON.stringify(pilihTanda)}`} label="Buat PDF susunan panitia" />
       </div>
     </div>
   );

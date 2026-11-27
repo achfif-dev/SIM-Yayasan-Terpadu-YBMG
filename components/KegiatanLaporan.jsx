@@ -9,6 +9,8 @@ import { DISPOSISI_SISA, rupiah, teksLPJ } from '../lib/kegiatan';
 import { linkLaporan } from '../lib/profil';
 import { pdfLPJ } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
+import PilihTanda from './PilihTanda';
+import { siapkanTanda } from '../lib/aset';
 
 const AMBIL = (k) => ({ penutup: k.penutup || '', sisaDisposisi: k.sisaDisposisi || '', mengetahuiNama: k.mengetahuiNama || '', mengetahuiJabatan: k.mengetahuiJabatan || 'Ketua Yayasan', publik: !!k.publik });
 
@@ -16,6 +18,7 @@ export default function KegiatanLaporan({ k, h, profil, onSaved }) {
   const [p, setP] = useState(AMBIL(k));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pilihTanda, setPilihTanda] = useState({});
   useEffect(() => { setP(AMBIL(k)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
 
@@ -96,7 +99,8 @@ export default function KegiatanLaporan({ k, h, profil, onSaved }) {
           <button type="button" className="btn" onClick={() => bukaWA(teks)}><MessageCircle size={14} /> Kirim lewat WhatsApp</button>
           <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
         </div>
-        <PdfAksi buat={() => pdfLPJ({ profil, k: kk, h, link })} teks={teks} versi={versi} label="Buat PDF laporan pertanggungjawaban" />
+        <PilihTanda kunci="lpj" slots={[{ id: 'bendahara', label: 'Bendahara' }, { id: 'ketua', label: 'Ketua Panitia' }, { id: 'mengetahui', label: 'Mengetahui' }]} value={pilihTanda} onChange={setPilihTanda} />
+        <PdfAksi buat={async () => pdfLPJ({ profil, k: kk, h, link, tanda: await siapkanTanda(pilihTanda) })} teks={teks} versi={`${versi}|${JSON.stringify(pilihTanda)}`} label="Buat PDF laporan pertanggungjawaban" />
       </div>
     </div>
   );

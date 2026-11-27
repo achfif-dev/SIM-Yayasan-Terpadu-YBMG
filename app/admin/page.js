@@ -6,7 +6,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
-import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X } from 'lucide-react';
+import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
 import { cekAdmin, isOwnerEmail } from '../../lib/admin';
@@ -15,6 +15,8 @@ import AdminCadangan from '../../components/AdminCadangan';
 import AdminStatistik from '../../components/AdminStatistik';
 import AdminKepanitiaan from '../../components/AdminKepanitiaan';
 import AdminDonatur from '../../components/AdminDonatur';
+import AdminUndangan from '../../components/AdminUndangan';
+import AdminAset from '../../components/AdminAset';
 import { uploadImage, deleteBukti } from '../../lib/upload';
 import { BuktiField } from '../../components/Bukti';
 import BagikanFoto from '../../components/BagikanFoto';
@@ -747,7 +749,7 @@ function KasTab() {
         siapkan={(d) => ({ lembagaId: idLembaga(d.unitId, inst) })}
         renderItem={(t) => (<><p className={`font-semibold ${t.tipe === 'masuk' ? 'text-emerald-700' : 'text-red-600'}`}>{t.tipe === 'masuk' ? '+' : '-'} {rupiah(t.jumlah)} · Kas {normBidang(t.kategoriUnit)}{t.unitId ? ` · ${t.unitId}` : ''} {t.bukti && <Paperclip size={12} className="ml-1 inline text-slate-400" />}</p><p className="truncate text-slate-500">{t.tanggal} · {t.keterangan}</p></>)} />
       <AuditList />
-      <div className="rounded-2xl bg-white p-6 shadow-sm"><LaporanKas trx={trx} namaYayasan={nama} statusHukum={statusHukum} lembaga={inst} /></div>
+      <div className="rounded-2xl bg-white p-6 shadow-sm"><LaporanKas trx={trx} namaYayasan={nama} statusHukum={statusHukum} lembaga={inst} admin /></div>
     </div>
   );
 }
@@ -758,8 +760,10 @@ const TABS = [
   { id: 'tampilan', label: 'Tampilan', icon: Palette, grup: 'lembaga' },
   { id: 'lembaga', label: 'Lembaga', icon: Landmark, grup: 'lembaga' },
   { id: 'pengurus', label: 'Pengurus', icon: Users, grup: 'lembaga' },
+  { id: 'aset', label: 'Tanda Tangan & Stempel', icon: PenTool, grup: 'lembaga' },
   { id: 'kas', label: 'Kas', icon: Wallet, grup: 'keuangan' },
   { id: 'kepanitiaan', label: 'Kepanitiaan', icon: ClipboardList, grup: 'konten' },
+  { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan' },
   { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten' },
   { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten' },
@@ -899,6 +903,8 @@ export default function AdminPage() {
         )}
         {tab === 'kas' && <KasTab />}
         {tab === 'kepanitiaan' && <AdminKepanitiaan />}
+        {tab === 'undangan' && <AdminUndangan />}
+        {tab === 'aset' && <AdminAset isOwner={isOwnerEmail(user?.email)} />}
         {tab === 'donatur' && <AdminDonatur />}
         {tab === 'berita' && (
           <CrudTab col="announcements" fields={ANN_FIELDS} sort={byTanggal}

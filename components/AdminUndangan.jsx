@@ -1,0 +1,300 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { ArrowLeft, Copy, Loader2, MessageCircle, Plus, Save, Trash2 } from 'lucide-react';
+import { getAuthInstance, getDb } from '../lib/firebase';
+import { bukaWA, salinTeks } from '../lib/bagikan';
+import { daftarAset, siapkanTanda } from '../lib/aset';
+import { muatProfil } from '../lib/profil';
+import { newId } from '../lib/kegiatan';
+import {
+  FORMAT, KOP, MAKS_PENANDA, TEMPLATE, UKURAN_HURUF, dataKop, daftarPenerima, isiDariKegiatan, penandaBaru, penerimaFinal,
+  ringkasUndangan, teksUndangan, terapkanTemplate, undanganBaru, validasiUndangan,
+} from '../lib/undangan';
+import { pdfUndangan } from '../lib/pdfdoc';
+import PdfAksi from './PdfAksi';
+
+const Kolom = ({ label, children, penuh = false }) => (
+  <div className={penuh ? 'sm:col-span-2' : ''}><label className="mb-1 block text-sm font-medium">{label}</label>{children}</div>
+);
+
+function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) {
+  const [u, setU] = useState({ ...undanganBaru(), ...awal });
+  const [docId, setDocId] = useState(id);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const set = (patch) => setU((p) => ({ ...p, ...patch }));
+  const ttdAset = aset.filter((a) => a.jenis === 'Tanda tangan');
+  const stmAset = aset.filter((a) => a.jenis === 'Stempel');
+
+  const kop = useMemo(() => dataKop(profil, u, lembaga), [profil, u, lembaga]);
+  const penerima = useMemo(() => penerimaFinal(u), [u]);
+  const [teks, setTeks] = useState('');
+  const [teksManual, setTeksManual] = useState(false);
+  const teksOtomatis = useMemo(() => teksUndangan({ u, kop, nama: penerima[0] }), [u, kop, penerima]);
+  useEffect(() => { if (!teksManual) setTeks(teksOtomatis); }, [teksOtomatis, teksManual]);
+
+  const pilihKegiatan = (kid) => {
+    const k = kegiatan.find((x) => x.id === kid);
+    if (!k) { set({ kegiatanId: '', tipe: kid === '' ? 'kegiatan' : u.tipe }); return; }
+    set(isiDariKegiatan(k));
+    setMsg('Isian terisi dari kegiatan — silakan periksa dan ubah bila perlu.');
+  };
+
+  const pakaiKerangka = () => {
+    if (!confirm('Ganti perihal, kalimat pembuka, dan penutup dengan kerangka ini?')) return;
+    set(terapkanTemplate(u.templateId, u));
+  };
+
+  const ubahPenanda = (i, patch) => set({ ttd: u.ttd.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+
+  const simpan = async () => {
+    const salah = validasiUndangan(u);
+    if (salah) { setMsg(salah); return; }
+    setBusy(true);
+    setMsg('');
+    try {
+      const data = JSON.parse(JSON.stringify({ ...u, judul: String(u.judul || '').trim() || `Undangan ${u.acara}`, updatedAt: undefined }));
+      const me = getAuthInstance().currentUser?.email || '';
+      if (docId) await updateDoc(doc(getDb(), 'undangan', docId), { ...data, updatedAt: serverTimestamp(), updatedBy: me });
+      else { const ref = await addDoc(collection(getDb(), 'undangan'), { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me }); setDocId(ref.id); }
+      setMsg('Tersimpan ✓');
+      await onSaved();
+    } catch (e) { setMsg(`Gagal: ${e.message}`); }
+    setBusy(false);
+  };
+
+  const hapus = async () => {
+    if (!docId || !confirm('Hapus undangan ini? Tidak bisa dibatalkan.')) return;
+    try { await deleteDoc(doc(getDb(), 'undangan', docId)); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
+  };
+
+  const buatPdf = async () => {
+    const salah = validasiUndangan(u);
+    if (salah) throw new Error(salah);
+    const pilih = { stempel: u.stempelId, stempelDi: u.stempelDi || undefined, m: u.mengetahuiAktif ? u.mengetahui?.asetId : '' };
+    u.ttd.slice(0, MAKS_PENANDA).forEach((s, i) => { pilih[`t${i}`] = s.asetId; });
+    const r = await siapkanTanda(pilih);
+    const tanda = { ttd: u.ttd.slice(0, MAKS_PENANDA).map((_, i) => r[`t${i}`] || null), mengetahui: r.m || null, stempel: r.stempel || null };
+    return pdfUndangan({ profil, u, lembaga, tanda });
+  };
+
+  const slotStempel = [...u.ttd.slice(0, MAKS_PENANDA).map((s, i) => [String(i), `Penandatangan ${i + 1}${s.jabatan ? ` (${s.jabatan})` : ''}`]), ...(u.mengetahuiAktif ? [['m', 'Mengetahui']] : [])];
+  const versi = JSON.stringify(u);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-light" onClick={onBack}><ArrowLeft size={14} /> Daftar undangan</button>
+        {docId && <button type="button" className="btn-light ml-auto !text-red-600" onClick={hapus}><Trash2 size={14} /> Hapus</button>}
+      </div>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-bold">1. Jenis undangan</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Terkait">
+            <select className="inp" value={u.tipe} onChange={(e) => set({ tipe: e.target.value, ...(e.target.value === 'umum' ? { kegiatanId: '', kegiatanNama: '', kopJenis: u.kopJenis === 'panitia' ? 'yayasan' : u.kopJenis } : {}) })}>
+              <option value="umum">Undangan umum (tanpa kepanitiaan)</option>
+              <option value="kegiatan">Kegiatan yang punya kepanitiaan</option>
+            </select>
+          </Kolom>
+          {u.tipe === 'kegiatan' && (
+            <Kolom label="Pilih kegiatan">
+              <select className="inp" value={u.kegiatanId} onChange={(e) => pilihKegiatan(e.target.value)}>
+                <option value="">— pilih —</option>
+                {kegiatan.map((k) => <option key={k.id} value={k.id}>{k.nama}</option>)}
+              </select>
+            </Kolom>
+          )}
+          <Kolom label="Kerangka kalimat" penuh>
+            <div className="flex gap-2">
+              <select className="inp" value={u.templateId} onChange={(e) => set({ templateId: e.target.value })}>{TEMPLATE.map((t) => <option key={t.id} value={t.id}>{t.nama}</option>)}</select>
+              <button type="button" className="btn-light whitespace-nowrap" onClick={pakaiKerangka}>Terapkan</button>
+            </div>
+          </Kolom>
+          <Kolom label="Judul (catatan internal di daftar)" penuh><input className="inp" value={u.judul} onChange={(e) => set({ judul: e.target.value })} placeholder="mis. Undangan Maulid 1448 H — tokoh masyarakat" /></Kolom>
+        </div>
+        {msg && <p className="text-sm text-slate-600">{msg}</p>}
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-bold">2. Tampilan & kop</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Bentuk"><select className="inp" value={u.format} onChange={(e) => set({ format: e.target.value })}>{FORMAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
+          <Kolom label="Ukuran huruf"><select className="inp" value={u.ukuranHuruf} onChange={(e) => set({ ukuranHuruf: e.target.value })}>{UKURAN_HURUF.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
+          <Kolom label="Kop atas nama">
+            <select className="inp" value={u.kopJenis} onChange={(e) => set({ kopJenis: e.target.value })}>{KOP.filter(([v]) => v !== 'panitia' || u.tipe === 'kegiatan').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </Kolom>
+          {u.kopJenis === 'lembaga' && (
+            <Kolom label="Lembaga / unit"><select className="inp" value={u.atasNama} onChange={(e) => set({ atasNama: e.target.value })}><option value="">— pilih —</option>{lembaga.map((l) => <option key={l.id} value={l.namaLembaga}>{l.namaLembaga}</option>)}</select></Kolom>
+          )}
+          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={u.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>
+        </div>
+        {u.format === 'kartu' && <p className="text-xs text-slate-500">Kartu A5 cocok untuk isi singkat. Bila teksnya panjang, pakai bentuk surat resmi.</p>}
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-bold">3. Surat & penerima</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Nomor surat (kosongkan bila tidak ada)"><input className="inp" value={u.nomor} onChange={(e) => set({ nomor: e.target.value })} placeholder="mis. 012/PNT-MLD/XI/2026" /></Kolom>
+          <Kolom label="Lampiran"><input className="inp" value={u.lampiran} onChange={(e) => set({ lampiran: e.target.value })} placeholder="mis. 1 berkas / -" /></Kolom>
+          <Kolom label="Perihal" penuh><input className="inp" value={u.perihal} onChange={(e) => set({ perihal: e.target.value })} /></Kolom>
+          <Kolom label="Tempat surat dibuat"><input className="inp" value={u.tempatSurat} onChange={(e) => set({ tempatSurat: e.target.value })} placeholder="mis. Bangkalan" /></Kolom>
+          <Kolom label="Tanggal surat"><input type="date" className="inp" value={u.tanggalSurat} onChange={(e) => set({ tanggalSurat: e.target.value })} /></Kolom>
+          <Kolom label="Penerima">
+            <select className="inp" value={u.penerimaMode} onChange={(e) => set({ penerimaMode: e.target.value })}>
+              <option value="satu">Satu sebutan (mis. Bapak/Ibu/Saudara/i)</option>
+              <option value="daftar">Daftar nama (satu halaman per penerima)</option>
+            </select>
+          </Kolom>
+          <Kolom label="Tempat tujuan"><input className="inp" value={u.tempatTujuan} onChange={(e) => set({ tempatTujuan: e.target.value })} /></Kolom>
+          {u.penerimaMode === 'satu'
+            ? <Kolom label="Kepada Yth." penuh><input className="inp" value={u.kepada} onChange={(e) => set({ kepada: e.target.value })} /></Kolom>
+            : <Kolom label={`Daftar penerima — satu nama per baris (${daftarPenerima(u.penerimaDaftar).length} nama)`} penuh><textarea className="inp" rows={5} value={u.penerimaDaftar} onChange={(e) => set({ penerimaDaftar: e.target.value })} placeholder={'Bapak H. Ahmad\nIbu Hj. Fatimah\nKetua RW 03'} /></Kolom>}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-bold">4. Isi undangan</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Salam pembuka" penuh><input className="inp" value={u.salamPembuka} onChange={(e) => set({ salamPembuka: e.target.value })} /></Kolom>
+          <Kolom label="Kalimat pembuka" penuh><textarea className="inp" rows={4} value={u.pembuka} onChange={(e) => set({ pembuka: e.target.value })} /></Kolom>
+          <Kolom label="Nama acara" penuh><input className="inp" value={u.acara} onChange={(e) => set({ acara: e.target.value })} /></Kolom>
+          <Kolom label="Tanggal"><input type="date" className="inp" value={u.tanggal} onChange={(e) => set({ tanggal: e.target.value })} /></Kolom>
+          <Kolom label="Sampai tanggal (bila lebih dari sehari)"><input type="date" className="inp" value={u.tanggalSelesai} onChange={(e) => set({ tanggalSelesai: e.target.value })} /></Kolom>
+          <Kolom label="Jam mulai"><input type="time" className="inp" value={u.jamMulai} onChange={(e) => set({ jamMulai: e.target.value })} /></Kolom>
+          <Kolom label="Jam selesai (kosong = sampai selesai)"><input type="time" className="inp" value={u.jamSelesai} onChange={(e) => set({ jamSelesai: e.target.value })} /></Kolom>
+          <Kolom label="Zona waktu"><select className="inp" value={u.zona} onChange={(e) => set({ zona: e.target.value })}>{['WIB', 'WITA', 'WIT'].map((z) => <option key={z}>{z}</option>)}</select></Kolom>
+          <Kolom label="Tempat"><input className="inp" value={u.tempat} onChange={(e) => set({ tempat: e.target.value })} /></Kolom>
+        </div>
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Rincian tambahan (mis. Pakaian, Dresscode, Narahubung)</p>
+          {u.rincian.map((r, i) => (
+            <div key={r.id} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_2fr_auto]">
+              <input className="inp" placeholder="Judul" value={r.label} onChange={(e) => set({ rincian: u.rincian.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
+              <input className="inp order-last col-span-2 sm:order-none sm:col-span-1" placeholder="Isi" value={r.nilai} onChange={(e) => set({ rincian: u.rincian.map((x, j) => (j === i ? { ...x, nilai: e.target.value } : x)) })} />
+              <button type="button" className="btn-light" aria-label="Hapus baris" onClick={() => set({ rincian: u.rincian.filter((_, j) => j !== i) })}><Trash2 size={14} /></button>
+            </div>
+          ))}
+          <button type="button" className="btn-light" onClick={() => set({ rincian: [...u.rincian, { id: newId(), label: '', nilai: '' }] })}><Plus size={14} /> Tambah rincian</button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Kalimat penutup" penuh><textarea className="inp" rows={3} value={u.penutup} onChange={(e) => set({ penutup: e.target.value })} /></Kolom>
+          <Kolom label="Salam penutup" penuh><input className="inp" value={u.salamPenutup} onChange={(e) => set({ salamPenutup: e.target.value })} /></Kolom>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-bold">5. Penandatangan, stempel & tembusan</h3>
+        {u.ttd.map((s, i) => (
+          <div key={s.id} className="space-y-2 rounded-xl border p-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input className="inp" placeholder="Jabatan (mis. Ketua Panitia)" value={s.jabatan} onChange={(e) => ubahPenanda(i, { jabatan: e.target.value })} />
+              <input className="inp" placeholder="Nama" value={s.nama} onChange={(e) => ubahPenanda(i, { nama: e.target.value })} />
+            </div>
+            <div className="flex gap-2">
+              <select className="inp" value={s.asetId} onChange={(e) => ubahPenanda(i, { asetId: e.target.value, ...(!s.nama && ttdAset.find((a) => a.id === e.target.value)?.nama ? { nama: ttdAset.find((a) => a.id === e.target.value).nama } : {}) })}>
+                <option value="">Tanpa tanda tangan (untuk tanda tangan basah)</option>
+                {ttdAset.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+              </select>
+              <button type="button" className="btn-light" aria-label="Hapus penandatangan" onClick={() => set({ ttd: u.ttd.filter((_, j) => j !== i), stempelDi: '0' })}><Trash2 size={14} /></button>
+            </div>
+          </div>
+        ))}
+        {u.ttd.length < MAKS_PENANDA && <button type="button" className="btn-light" onClick={() => set({ ttd: [...u.ttd, penandaBaru()] })}><Plus size={14} /> Tambah penandatangan</button>}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={u.mengetahuiAktif} onChange={(e) => set({ mengetahuiAktif: e.target.checked })} /> Ada pihak yang “Mengetahui”</label>
+        {u.mengetahuiAktif && (
+          <div className="space-y-2 rounded-xl border p-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input className="inp" placeholder="Jabatan" value={u.mengetahui.jabatan} onChange={(e) => set({ mengetahui: { ...u.mengetahui, jabatan: e.target.value } })} />
+              <input className="inp" placeholder="Nama" value={u.mengetahui.nama} onChange={(e) => set({ mengetahui: { ...u.mengetahui, nama: e.target.value } })} />
+            </div>
+            <select className="inp" value={u.mengetahui.asetId} onChange={(e) => set({ mengetahui: { ...u.mengetahui, asetId: e.target.value } })}>
+              <option value="">Tanpa tanda tangan</option>{ttdAset.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Kolom label="Stempel">
+            <select className="inp" value={u.stempelId} onChange={(e) => set({ stempelId: e.target.value })}><option value="">Tanpa stempel</option>{stmAset.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
+          </Kolom>
+          {u.stempelId && (
+            <Kolom label="Pasang stempel di">
+              <select className="inp" value={u.stempelDi} onChange={(e) => set({ stempelDi: e.target.value })}>{slotStempel.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            </Kolom>
+          )}
+        </div>
+        {aset.length === 0 && <p className="text-xs text-slate-500">Belum ada tanda tangan/stempel tersimpan — tambahkan lewat menu <b>Tanda Tangan & Stempel</b>.</p>}
+        {u.format === 'surat' && <Kolom label="Tembusan (satu per baris, opsional)"><textarea className="inp" rows={3} value={u.tembusan} onChange={(e) => set({ tembusan: e.target.value })} /></Kolom>}
+      </section>
+
+      <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className="btn" onClick={simpan} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan undangan</button>
+          <span className="text-sm text-slate-500">{msg}</span>
+        </div>
+        <h3 className="font-bold">Bagikan</h3>
+        <textarea className="inp font-mono text-xs" rows={12} value={teks} onChange={(e) => { setTeksManual(true); setTeks(e.target.value); }} />
+        <p className="text-xs text-slate-500">
+          Teks WhatsApp ini contoh untuk penerima pertama{penerima.length > 1 ? ` (${penerima[0]})` : ''} dan boleh diubah.
+          {teksManual && <> <button type="button" className="underline" onClick={() => setTeksManual(false)}>Kembalikan otomatis</button></>}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn" onClick={() => bukaWA(teks)}><MessageCircle size={14} /> Kirim lewat WhatsApp</button>
+          <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
+        </div>
+        <PdfAksi buat={buatPdf} teks={teks} versi={versi} label={penerima.length > 1 ? `Buat PDF (${penerima.length} penerima)` : 'Buat PDF undangan'} />
+      </section>
+    </div>
+  );
+}
+
+export default function AdminUndangan() {
+  const [list, setList] = useState(null);
+  const [kegiatan, setKegiatan] = useState([]);
+  const [lembaga, setLembaga] = useState([]);
+  const [aset, setAset] = useState([]);
+  const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
+  const [edit, setEdit] = useState(null); // { id, data }
+  const [err, setErr] = useState('');
+
+  const muat = useCallback(async () => {
+    try {
+      const s = await getDocs(collection(getDb(), 'undangan'));
+      setList(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))));
+      setErr('');
+    } catch (e) { setList([]); setErr(e?.code === 'permission-denied' ? 'Akses ditolak. Aturan Firestore terbaru (firestore.rules, koleksi undangan) belum dipublikasikan di Firebase Console.' : `Gagal memuat: ${e.message}`); }
+  }, []);
+
+  useEffect(() => {
+    muat();
+    muatProfil().then(setProfil);
+    getDocs(collection(getDb(), 'panitia')).then((s) => setKegiatan(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))))).catch(() => {});
+    getDocs(collection(getDb(), 'institutions')).then((s) => setLembaga(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.namaLembaga || '').localeCompare(String(b.namaLembaga || ''))))).catch(() => {});
+    daftarAset().then(setAset).catch(() => {});
+  }, [muat]);
+
+  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} kegiatan={kegiatan} lembaga={lembaga} aset={aset} onBack={() => setEdit(null)} onSaved={muat} />;
+
+  return (
+    <div className="space-y-5">
+      <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">Buat undangan <b>umum</b> atau undangan <b>kegiatan berkepanitiaan</b> (data tanggal, tempat, dan penandatangan terisi dari kegiatan). Semua isian bisa diatur: kop yayasan/lembaga/panitia, kalimat, rincian, penandatangan, tanda tangan, dan stempel. Hasilnya berupa PDF dan teks WhatsApp.</p>
+      {err && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{err}</p>}
+      <button type="button" className="btn" onClick={() => setEdit({ id: '', data: undanganBaru() })}><Plus size={14} /> Undangan baru</button>
+      {list === null && <div className="flex justify-center py-6"><Loader2 className="animate-spin text-brand-700" /></div>}
+      {list && list.length === 0 && !err && <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500 shadow-sm">Belum ada undangan.</p>}
+      <div className="space-y-3">
+        {list?.map((x) => (
+          <div key={x.id} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit({ id: x.id, data: x })}>
+              <p className="truncate font-semibold">{x.judul || x.acara || 'Undangan'}</p>
+              <p className="truncate text-sm text-slate-500">{[x.tipe === 'kegiatan' ? 'Kegiatan' : 'Umum', x.format === 'kartu' ? 'Kartu' : 'Surat', ringkasUndangan(x)].filter(Boolean).join(' · ')}</p>
+            </button>
+            <button type="button" className="btn-light" onClick={() => { const { id: _i, createdAt: _c, updatedAt: _u, ...salin } = x; setEdit({ id: '', data: { ...salin, judul: `${x.judul || x.acara || 'Undangan'} (salinan)`, ttd: (x.ttd || []).map((s) => ({ ...s, id: newId() })) } }); }}>Duplikat</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

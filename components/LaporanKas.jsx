@@ -6,6 +6,8 @@ import { BULAN, UNITS, availableYears, buildReport, exportExcel, fmtTanggal, per
 import { BuktiModal } from './Bukti';
 import PdfAksi from './PdfAksi';
 import { pdfKas } from '../lib/pdfdoc';
+import PilihTanda from './PilihTanda';
+import { siapkanTanda } from '../lib/aset';
 
 function TimeChart({ buckets }) {
   const max = Math.max(1, ...buckets.flatMap((b) => [b.masuk, b.keluar]));
@@ -53,7 +55,8 @@ const Legend = () => (
 );
 
 // `lembaga` (opsional) = daftar lembaga/sub unit; bila diberikan, tampil tabel rincian per lembaga & sub unit (termasuk Usaha)
-export default function LaporanKas({ trx, namaYayasan = 'Yayasan', statusHukum = '', lembaga = [] }) {
+export default function LaporanKas({ trx, namaYayasan = 'Yayasan', statusHukum = '', lembaga = [], admin = false }) {
+  const [pilihTanda, setPilihTanda] = useState({}); // tanda tangan/stempel hanya untuk panel admin (data aset tidak terbuka untuk publik)
   const years = useMemo(() => availableYears(trx), [trx]);
   const [unit, setUnit] = useState('Semua');
   const [tahunSel, setTahunSel] = useState(null); // null = tahun terbaru yang ada datanya
@@ -159,9 +162,10 @@ export default function LaporanKas({ trx, namaYayasan = 'Yayasan', statusHukum =
         <h4 className="font-bold">Rincian transaksi ({rows.length})</h4>
         <div className="flex gap-2">
           <button className="btn-light" onClick={() => exportExcel(report, meta)}><FileSpreadsheet size={14} /> Excel</button>
-          <PdfAksi buat={() => pdfKas({ profil: { namaYayasan, statusHukum }, report, meta })} versi={`${unit}|${tahun}|${bulan}|${trx.length}`} label="PDF" />
+          <PdfAksi buat={async () => pdfKas({ profil: { namaYayasan, statusHukum }, report, meta, tanda: admin ? await siapkanTanda(pilihTanda) : {} })} versi={`${unit}|${tahun}|${bulan}|${trx.length}|${JSON.stringify(pilihTanda)}`} label="PDF" />
         </div>
       </div>
+      {admin && <PilihTanda kunci="kas" slots={[{ id: 'bendahara', label: 'Bendahara' }, { id: 'mengetahui', label: 'Mengetahui (Ketua)' }]} value={pilihTanda} onChange={setPilihTanda} />}
 
       <div className="overflow-x-auto rounded-card border">
         <table className="w-full min-w-[640px] text-left text-sm">

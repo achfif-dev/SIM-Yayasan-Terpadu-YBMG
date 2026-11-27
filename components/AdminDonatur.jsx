@@ -13,6 +13,8 @@ import { emailSaya, isiLog, refLog } from '../lib/audit';
 import { catatDonasiUmum, cabutDonasiUmum } from '../lib/donasiKas';
 import { pdfTerimaKasih } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
+import PilihTanda from './PilihTanda';
+import { siapkanTanda } from '../lib/aset';
 import { BuktiField, BuktiModal } from './Bukti';
 import { deleteBukti, uploadBukti } from '../lib/upload';
 
@@ -24,6 +26,7 @@ function Ucapan({ d, profil, ttd, onKirim }) {
   const [gaya, setGaya] = useState('lengkap');
   const [teks, setTeks] = useState('');
   const [msg, setMsg] = useState('');
+  const [pilihTanda, setPilihTanda] = useState({});
   useEffect(() => {
     setTeks(teksTerimaKasih({ nama: d.nama, jenis: d.jenis, jumlah: d.jumlah, tanggal: d.tanggal, tujuan: d.tujuan, pesan: d.pesan, yayasan: profil.namaYayasan, statusHukum: profil.statusHukum, telepon: profil.telepon, ttd, gaya }));
     setMsg('');
@@ -45,7 +48,8 @@ function Ucapan({ d, profil, ttd, onKirim }) {
         <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
         <span className="text-sm text-slate-500">{msg}</span>
       </div>
-      <PdfAksi buat={() => pdfTerimaKasih({ profil, d, ttd })} teks={teks} versi={`${d.id}|${ttd}|${d.pesan}`} label="Buat PDF ucapan terima kasih" />
+      <PilihTanda kunci="terima-kasih" slots={[{ id: 'ttd', label: 'Penandatangan ("Hormat kami")' }]} value={pilihTanda} onChange={setPilihTanda} />
+      <PdfAksi buat={async () => pdfTerimaKasih({ profil, d, ttd, tanda: await siapkanTanda(pilihTanda) })} teks={teks} versi={`${d.id}|${ttd}|${d.pesan}|${JSON.stringify(pilihTanda)}`} label="Buat PDF ucapan terima kasih" />
     </div>
   );
 }

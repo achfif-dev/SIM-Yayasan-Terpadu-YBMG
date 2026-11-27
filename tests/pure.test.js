@@ -5,6 +5,8 @@ import { buildReport, rincianLembaga } from '../lib/laporan';
 import { idLembaga } from '../lib/lembaga';
 import { hidupkan, serial } from '../lib/cadangan';
 import { hitungRingkasan } from '../lib/ringkasan';
+import { hapusLatarPiksel, kotakIsi, muatKotak } from '../lib/ttd';
+import * as U from '../lib/undangan';
 
 describe('bidang & dana', () => {
   it('memetakan nama kategori lama ke bidang sekarang', () => {
@@ -71,5 +73,78 @@ describe('ringkasan & cadangan', () => {
     const j = serial({ a: ts, b: [1, undefined] });
     expect(j.a).toEqual({ __ts: '2026-01-01T00:00:00.000Z' });
     expect(hidupkan(j, (ms) => ms).a).toBe(Date.parse('2026-01-01T00:00:00Z'));
+  });
+});
+
+describe('tanda tangan & stempel', () => {
+  it('menghapus latar kertas tetapi mempertahankan tinta', () => {
+    // piksel: kertas putih, kertas abu terang, tinta biru tua, stempel merah muda
+    const px = new Uint8ClampedArray([255, 255, 255, 255, 230, 230, 230, 255, 20, 30, 120, 255, 230, 120, 140, 255]);
+    hapusLatarPiksel(px, 200);
+    expect(px[3]).toBe(0);
+    expect(px[7]).toBe(0);
+    expect(px[11]).toBe(255);
+    expect(px[15]).toBe(255);
+  });
+  it('memangkas ke goresan dan menangani gambar kosong', () => {
+    const w = 10; const h = 8;
+    const px = new Uint8ClampedArray(w * h * 4);
+    px[(3 * w + 4) * 4 + 3] = 255;
+    px[(5 * w + 6) * 4 + 3] = 255;
+    const k = kotakIsi(px, w, h);
+    expect(k.x).toBeLessThanOrEqual(4);
+    expect(k.x + k.w).toBeGreaterThanOrEqual(7);
+    expect(k.y).toBeLessThanOrEqual(3);
+    expect(kotakIsi(new Uint8ClampedArray(w * h * 4), w, h)).toBeNull();
+  });
+  it('mengecilkan gambar tanpa mengubah perbandingan', () => {
+    expect(muatKotak(200, 100, 40, 40)).toEqual({ w: 40, h: 20 });
+    expect(muatKotak(0, 10, 40, 40)).toEqual({ w: 0, h: 0 });
+  });
+});
+
+describe('undangan', () => {
+  it('hari & tanggal & waktu', () => {
+    expect(U.namaHari('2026-11-20')).toBe("Jum'at");
+    expect(U.hariTanggal('2026-11-20', '')).toBe("Jum'at, 20 November 2026");
+    expect(U.hariTanggal('2026-11-20', '2026-11-21')).toContain('s.d. Sabtu, 21 November 2026');
+    expect(U.waktuTeks('08:00', '')).toBe('08.00 WIB s.d. selesai');
+    expect(U.waktuTeks('19:30', '21:30', 'WITA')).toBe('19.30 – 21.30 WITA');
+    expect(U.waktuTeks('', '')).toBe('');
+  });
+  it('mengisi dari kegiatan berkepanitiaan lalu tetap bisa diubah', () => {
+    const k = { id: 'k1', nama: 'Maulid 1448 H', tanggal: '2026-08-25', lokasi: 'Masjid Jami', struktur: [{ jabatan: 'Ketua Panitia', nama: 'Ahmad' }, { jabatan: 'Sekretaris', nama: 'Fauzi' }] };
+    const p = U.isiDariKegiatan(k);
+    expect(p.tipe).toBe('kegiatan');
+    expect(p.kopJenis).toBe('panitia');
+    expect(p.ttd.map((s) => s.nama)).toEqual(['Ahmad', 'Fauzi']);
+    expect(p.pembuka).toContain('Maulid 1448 H');
+    expect(p.tempat).toBe('Masjid Jami');
+  });
+  it('kop mengikuti jenis: yayasan, lembaga, panitia', () => {
+    const profil = { namaYayasan: 'Yayasan A', logoUrl: 'y.png' };
+    const lembaga = [{ namaLembaga: 'MI B', logoUrl: 'mi.png' }];
+    expect(U.dataKop(profil, { kopJenis: 'yayasan' }, lembaga).namaYayasan).toBe('Yayasan A');
+    const l = U.dataKop(profil, { kopJenis: 'lembaga', atasNama: 'MI B' }, lembaga);
+    expect(l.namaYayasan).toBe('MI B');
+    expect(l.logoUrl).toBe('mi.png');
+    expect(l.statusHukum).toContain('Yayasan A');
+    expect(U.dataKop(profil, { kopJenis: 'panitia', kegiatanNama: 'Maulid' }, lembaga).namaYayasan).toBe('PANITIA MAULID');
+  });
+  it('daftar penerima: bersih, tanpa duplikat, dan ada cadangan bila kosong', () => {
+    expect(U.daftarPenerima('1. Bapak A\n- Ibu B\n\nbapak a\n')).toEqual(['Bapak A', 'Ibu B']);
+    expect(U.penerimaFinal({ penerimaMode: 'daftar', penerimaDaftar: '', kepada: '' })).toEqual(['Bapak/Ibu/Saudara/i']);
+    expect(U.penerimaFinal({ penerimaMode: 'daftar', penerimaDaftar: 'X\nY' })).toEqual(['X', 'Y']);
+  });
+  it('validasi dan teks WhatsApp', () => {
+    expect(U.validasiUndangan({ acara: '', judul: '' })).toMatch(/nama acara/i);
+    expect(U.validasiUndangan({ acara: 'X', tanggal: '2026-01-02', tanggalSelesai: '2026-01-01' })).toMatch(/tanggal selesai/i);
+    expect(U.validasiUndangan({ acara: 'X', tanggal: '2026-01-02', jamMulai: '10:00', jamSelesai: '09:00' })).toMatch(/jam selesai/i);
+    const u = { ...U.undanganBaru(), acara: 'Rapat Pengurus', tanggal: '2026-11-20', jamMulai: '19:30', tempat: 'Aula', rincian: [{ id: 'a', label: 'Pakaian', nilai: 'Bebas rapi' }] };
+    expect(U.validasiUndangan(u)).toBe('');
+    const t = U.teksUndangan({ u, kop: { namaYayasan: 'Yayasan A' }, nama: 'Bapak A' });
+    expect(t).toContain('Kepada Yth. Bapak A');
+    expect(t).toContain("Jum'at, 20 November 2026");
+    expect(t).toContain('*Pakaian:* Bebas rapi');
   });
 });
