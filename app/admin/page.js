@@ -6,7 +6,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
-import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText } from 'lucide-react';
+import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
 import { cekAdmin, isOwnerEmail } from '../../lib/admin';
@@ -18,6 +18,8 @@ import AdminNotulen from '../../components/AdminNotulen';
 import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
 import AdminAset from '../../components/AdminAset';
+import { KATEGORI_AMAL } from '../../lib/amaliyah';
+import { pdfAman } from '../../lib/pengumuman';
 import { uploadImage, uploadPdf, pdfAktif, PDF_MAKS_MB, deleteBukti } from '../../lib/upload';
 import { BuktiField } from '../../components/Bukti';
 import BagikanFoto from '../../components/BagikanFoto';
@@ -86,6 +88,15 @@ const ANN_FIELDS = [
   { name: 'gambarUrl', label: 'Gambar (opsional)', type: 'image', folder: 'berita', maxSize: 900, quality: 0.7 },
   { name: 'lampiranPdfUrl', label: 'Lampiran PDF (opsional, maks. 10 MB)', type: 'pdf' },
 ];
+const AMAL_FIELDS = [
+  { name: 'judul', label: 'Judul (mis. Wirid Harian, Dzikir Pagi & Petang)', required: true },
+  { name: 'kategori', label: 'Kategori', type: 'select', options: KATEGORI_AMAL },
+  { name: 'keterangan', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 3 },
+  { name: 'pdfUrl', label: 'Berkas PDF (maks. 10 MB; makin kecil makin hemat kuota Cloudinary)', type: 'pdf', folder: 'amaliyah-dzikir' },
+  { name: 'urutan', label: 'Nomor urut tampil (kecil = di atas)', type: 'number' },
+  { name: 'tampil', label: 'Tampilkan di beranda', type: 'select', options: ['Ya', 'Tidak'] },
+];
+const validasiAmal = (f) => (pdfAman(f.pdfUrl) ? '' : 'Unggah berkas PDF dulu (tombol Upload PDF) dan tunggu sampai selesai');
 const EVT_FIELDS = [
   { name: 'judul', label: 'Nama Kegiatan', required: true },
   { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
@@ -237,7 +248,7 @@ function Field({ f, value, onChange }) {
       e.target.value = '';
       if (!file) return;
       setUp(true);
-      try { onChange(await uploadPdf(file)); } catch (err) { alert('Upload PDF gagal: ' + err.message); }
+      try { onChange(await uploadPdf(file, f.folder)); } catch (err) { alert('Upload PDF gagal: ' + err.message); }
       setUp(false);
     };
     return (
@@ -795,6 +806,7 @@ const TABS = [
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan' },
   { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten' },
+  { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten' },
   { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten' },
   { id: 'rutin', label: 'Rutin', icon: Repeat, grup: 'konten' },
   { id: 'galeri', label: 'Galeri', icon: ImageIcon, grup: 'konten' },
@@ -943,6 +955,15 @@ export default function AdminPage() {
         {tab === 'berita' && (
           <CrudTab col="announcements" fields={ANN_FIELDS} sort={byTanggal}
             renderItem={(a) => (<><p className="font-semibold">{a.sematkan === 'Ya' && '📌 '}{a.judul}</p><p className="truncate text-slate-500">{a.tanggal} · {a.lembaga || 'Umum'}</p><div className="mt-1"><BagikanPengumuman pengumuman={a} kecil /></div></>)} />
+        )}
+        {tab === 'amaliyah' && (
+          <>
+            <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">
+              Unggah PDF wirid, dzikir, atau doa. Pengunjung bisa <b>membaca langsung</b> atau <b>mengunduh</b>. Berkas disimpan di Cloudinary, jadi kecilkan ukuran PDF (idealnya di bawah 3 MB) agar kuota gratis awet. Agar bagian ini muncul di beranda, aktifkan <b>“Tampilkan bagian Amaliyah dan Dzikir”</b> di tab Tampilan.
+            </p>
+            <CrudTab col="amaliyah" fields={AMAL_FIELDS} sort={byUrutan} numberFields={['urutan']} validate={validasiAmal}
+              renderItem={(a) => (<><p className="font-semibold">{a.tampil === 'Tidak' && '🚫 '}{a.judul}</p><p className="truncate text-slate-500">{a.kategori || 'Lainnya'}{a.urutan ? ` · urutan ${a.urutan}` : ''}</p>{pdfAman(a.pdfUrl) && <a href={pdfAman(a.pdfUrl)} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-brand-700 hover:underline">Lihat PDF</a>}</>)} />
+          </>
         )}
         {tab === 'kegiatan' && (
           <CrudTab col="events" fields={EVT_FIELDS} sort={byTanggalAsc}

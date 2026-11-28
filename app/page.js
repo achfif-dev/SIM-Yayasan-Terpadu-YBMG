@@ -13,6 +13,7 @@ import LaporanKas from '../components/LaporanKas';
 import { susunLembaga } from '../lib/lembaga';
 import { BIDANG, gabungBidang, normBidang } from '../lib/bidang';
 import Konten from '../components/Konten';
+import AmaliyahDzikir from '../components/AmaliyahDzikir';
 import SocialIcons from '../components/SocialIcons';
 import { DEFAULT_TAMPILAN, HERO_PAD, applyTheme, heroPhotoStyle, heroSrc, isYa, mergeTampilan, socialLinks } from '../lib/tampilan';
 import { optimizeUrl } from '../lib/cdn';
@@ -191,7 +192,7 @@ export default function HomePage() {
   const shown = filter === 'Semua' ? tree : tree.filter((x) => x.kategori === filter);
   const nav = [
     ['Profil', '#profil', 'tampilProfil'], ['Lembaga', '#lembaga', 'tampilLembaga'], ['Berita', '#berita', 'tampilBerita'],
-    ['Galeri', '#galeri', 'tampilGaleri'], ['Pengurus', '#pengurus', 'tampilPengurus'], ['Keuangan', '#keuangan', 'tampilKeuangan'], ['Kontak', '#kontak'],
+    ['Galeri', '#galeri', 'tampilGaleri'], ['Amaliyah & Dzikir', '#amaliyah', 'tampilAmaliyah'], ['Pengurus', '#pengurus', 'tampilPengurus'], ['Keuangan', '#keuangan', 'tampilKeuangan'], ['Kontak', '#kontak'],
   ].filter(([, , flag]) => !flag || isYa(tpl[flag])).map(([l, h]) => [l, h]);
   const left = tpl.heroRata === 'kiri';
   const hasSocial = socialLinks(tpl).length > 0;
@@ -305,6 +306,8 @@ export default function HomePage() {
       )}
 
       <Konten namaYayasan={profile.namaYayasan} statusHukum={profile.statusHukum} institutions={institutions} showBerita={isYa(tpl.tampilBerita)} showGaleri={isYa(tpl.tampilGaleri)} />
+
+      {isYa(tpl.tampilAmaliyah) && <AmaliyahDzikir />}
 
       {isYa(tpl.tampilPengurus) && (
       <section id="pengurus" className="mx-auto max-w-content px-4 py-16">
