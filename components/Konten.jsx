@@ -308,7 +308,9 @@ function AksiKegiatan({ item, opsi }) {
 function EventCard({ e, opsi }) {
   const p = parts(e.tanggal);
   return (
-    <div className="flex gap-4 rounded-card border bg-white p-4">
+    <div className="overflow-hidden rounded-card border bg-white">
+      {e.gambarUrl && <img src={optimizeUrl(e.gambarUrl, 700)} alt={e.judul} loading="lazy" className="max-h-52 w-full object-cover" />}
+      <div className="flex gap-4 p-4">
       <div className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-brand-700 text-white">
         <span className="text-xl font-extrabold leading-none">{p ? p.d : '-'}</span>
         <span className="text-xs uppercase">{p ? BULAN_SINGKAT[p.m - 1] : ''}</span>
@@ -321,6 +323,7 @@ function EventCard({ e, opsi }) {
         <div className="mt-1.5"><Tag>{e.lembaga || 'Umum'}</Tag></div>
         {e.deskripsi && <p className="mt-2 whitespace-pre-line text-slate-600">{e.deskripsi}</p>}
         {opsi && e.tanggal >= opsi.dari && <AksiKegiatan item={e} opsi={opsi} />}
+      </div>
       </div>
     </div>
   );

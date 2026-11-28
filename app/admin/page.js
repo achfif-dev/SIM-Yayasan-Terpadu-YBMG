@@ -93,6 +93,7 @@ const EVT_FIELDS = [
   { name: 'lokasi', label: 'Lokasi' },
   { name: 'lembaga', label: LEMBAGA_LABEL, type: 'lembaga' },
   { name: 'deskripsi', label: 'Deskripsi', type: 'textarea' },
+  { name: 'gambarUrl', label: 'Foto / banner kegiatan (opsional)', type: 'image', folder: 'kegiatan', maxSize: 900, quality: 0.7 },
 ];
 const ADA = (...k) => (f) => k.includes(f.frekuensi);
 const PEKAN_OPS = [{ value: '1', label: 'Pekan ke-1' }, { value: '2', label: 'Pekan ke-2' }, { value: '3', label: 'Pekan ke-3' }, { value: '4', label: 'Pekan ke-4' }, { value: '5', label: 'Pekan terakhir' }];
@@ -920,7 +921,7 @@ export default function AdminPage() {
         )}
         {tab === 'kegiatan' && (
           <CrudTab col="events" fields={EVT_FIELDS} sort={byTanggalAsc}
-            renderItem={(e) => (<><p className="font-semibold">{e.judul}</p><p className="truncate text-slate-500">{e.tanggal}{e.jamMulai ? ` · ${e.jamMulai}` : ''} · {e.lembaga || 'Umum'}{e.lokasi ? ` · ${e.lokasi}` : ''}</p></>)} />
+            renderItem={(e) => (<><p className="font-semibold">{e.judul}</p><p className="truncate text-slate-500">{e.tanggal}{e.jamMulai ? ` · ${e.jamMulai}` : ''} · {e.lembaga || 'Umum'}{e.lokasi ? ` · ${e.lokasi}` : ''}</p>{e.gambarUrl && <img src={e.gambarUrl} alt="" className="mt-1 h-12 w-20 rounded object-cover" />}</>)} />
         )}
         {tab === 'rutin' && (
           <>

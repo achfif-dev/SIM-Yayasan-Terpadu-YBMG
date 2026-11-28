@@ -197,6 +197,7 @@ export default function KalenderBulanan({ tunggal = [], rutin = [], hariIni, awa
             {x.lokasi && <p className="flex items-center gap-1.5 text-slate-500"><MapPin size={13} /> {x.lokasi}</p>}
             <p className="mt-1.5 text-xs text-slate-500">{x.lembaga || 'Umum'}</p>
             {x.deskripsi && <p className="mt-2 whitespace-pre-line break-words text-slate-600">{x.deskripsi}</p>}
+            {x.tipe === 'sekali' && x.sumber?.gambarUrl && <img src={x.sumber.gambarUrl} alt={x.judul} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg object-cover" />}
             {!x.libur && pilih >= hariIni && aksi?.(x)}
           </div>
         ))}
