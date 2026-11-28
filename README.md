@@ -163,3 +163,9 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - Tombol **Bagikan** (`components/BagikanPengumuman.jsx`) ada di kartu pengumuman beranda, jendela "Baca selengkapnya", halaman pengumuman, dan **Admin → Berita** (tiap baris). Pilihan: lembar bagikan HP, WhatsApp (teks siap kirim + tautan), Facebook, Telegram, salin tautan, salin teks lengkap.
 - Logika murni di `lib/pengumuman.js`, tes di `tests/pengumuman.test.js`. Rules Firestore **tidak perlu diubah** (`announcements` sudah terbaca publik).
 - Catatan: pengumuman yang dihapus akan menampilkan "Pengumuman tidak tersedia". Pratinjau tautan di-cache ±5 menit (server) dan lebih lama di sisi WhatsApp/Facebook.
+
+## Lampiran PDF pada pengumuman
+- **Admin → Berita → Lampiran PDF** (maks. 10 MB). Tampil di beranda (kartu & "Baca selengkapnya") dan halaman `/pengumuman`, dengan tombol **Lihat** dan **Unduh PDF** (`fl_attachment`). Link unduhnya ikut di teks WhatsApp saat pengumuman dibagikan.
+- **Hanya lewat Cloudinary** (tidak disimpan di Firestore: batas dokumen ±1 MiB dan boros kuota baca). Vercel tidak ikut menanggung lalu lintas unduhan.
+- Setelan wajib: (1) Cloudinary → Settings → Security → centang **Allow delivery of PDF and ZIP files**; (2) buat preset **unsigned terpisah** (Allowed formats: `pdf`, folder `pengumuman-pdf`), lalu isi `NEXT_PUBLIC_CLOUDINARY_PDF_PRESET` di Vercel dan **Redeploy**. Tanpa variabel ini kolom PDF di admin dinonaktifkan.
+- Menghapus lampiran di form hanya melepasnya dari pengumuman; berkas tetap di Cloudinary (hapus manual di Media Library bila perlu). Berkas PDF berupa URL publik: jangan unggah dokumen rahasia.

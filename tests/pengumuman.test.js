@@ -28,3 +28,21 @@ describe('bagikan pengumuman', () => {
     expect(fbPengumumanUrl('https://x.id/p?id=1')).toContain('u=https%3A%2F%2Fx.id%2Fp%3Fid%3D1');
   });
 });
+
+import { pdfAman, urlUnduhPdf } from '../lib/pengumuman';
+describe('lampiran pdf', () => {
+  const u = 'https://res.cloudinary.com/ybmg/image/upload/v1/pengumuman-pdf/a.pdf';
+  it('hanya menerima URL Cloudinary https', () => {
+    expect(pdfAman(u)).toBe(u);
+    expect(pdfAman('http://res.cloudinary.com/x/image/upload/a.pdf')).toBe('');
+    expect(pdfAman('javascript:alert(1)')).toBe('');
+    expect(pdfAman('https://evil.com/a.pdf')).toBe('');
+  });
+  it('membuat tautan unduh dengan fl_attachment (tidak ganda)', () => {
+    expect(urlUnduhPdf(u)).toBe('https://res.cloudinary.com/ybmg/image/upload/fl_attachment/v1/pengumuman-pdf/a.pdf');
+    expect(urlUnduhPdf(urlUnduhPdf(u))).toBe(urlUnduhPdf(u));
+  });
+  it('teks WhatsApp memuat lampiran', () => {
+    expect(teksPengumuman({ judul: 'X', lampiranPdfUrl: u }, {})).toContain('fl_attachment');
+  });
+});

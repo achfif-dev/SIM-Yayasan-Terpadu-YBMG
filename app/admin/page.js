@@ -18,7 +18,7 @@ import AdminNotulen from '../../components/AdminNotulen';
 import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
 import AdminAset from '../../components/AdminAset';
-import { uploadImage, deleteBukti } from '../../lib/upload';
+import { uploadImage, uploadPdf, pdfAktif, PDF_MAKS_MB, deleteBukti } from '../../lib/upload';
 import { BuktiField } from '../../components/Bukti';
 import BagikanFoto from '../../components/BagikanFoto';
 import LaporanKas from '../../components/LaporanKas';
@@ -84,6 +84,7 @@ const ANN_FIELDS = [
   { name: 'sematkan', label: 'Sematkan di atas (penting)', type: 'select', options: ['Tidak', 'Ya'] },
   { name: 'isi', label: 'Isi pengumuman / berita', type: 'textarea', rows: 6, required: true },
   { name: 'gambarUrl', label: 'Gambar (opsional)', type: 'image', folder: 'berita', maxSize: 900, quality: 0.7 },
+  { name: 'lampiranPdfUrl', label: 'Lampiran PDF (opsional, maks. 10 MB)', type: 'pdf' },
 ];
 const EVT_FIELDS = [
   { name: 'judul', label: 'Nama Kegiatan', required: true },
@@ -227,6 +228,28 @@ function Field({ f, value, onChange }) {
     );
   }
   if (f.type === 'bukti') return <BuktiField value={value} onChange={onChange} />;
+  if (f.type === 'pdf') {
+    if (!pdfAktif()) return <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">Lampiran PDF butuh Cloudinary: isi <code>NEXT_PUBLIC_CLOUDINARY_PDF_PRESET</code> di Vercel lalu Redeploy (lihat README).</p>;
+    const handlePdf = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setUp(true);
+      try { onChange(await uploadPdf(file)); } catch (err) { alert('Upload PDF gagal: ' + err.message); }
+      setUp(false);
+    };
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="btn-light cursor-pointer">
+          {up ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} {value ? 'Ganti PDF' : 'Upload PDF'}
+          <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handlePdf} />
+        </label>
+        {value && <a href={value} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-brand-700 hover:underline">Lihat PDF terunggah</a>}
+        {value && <button type="button" className="btn-light !text-red-600" onClick={() => onChange('')}><Trash2 size={14} /> Hapus</button>}
+        <p className="w-full text-xs text-slate-500">Maks. {PDF_MAKS_MB} MB. Menghapus lampiran di sini hanya melepas dari pengumuman; berkasnya tetap ada di Cloudinary.</p>
+      </div>
+    );
+  }
   if (f.type === 'image') {
     const handle = async (e) => {
       const file = e.target.files?.[0];
@@ -253,7 +276,7 @@ function FormFields({ fields, form, setForm, onFieldChange }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {fields.filter((f) => !f.when || f.when(form)).map((f) => (
-        <div key={f.name} className={['textarea', 'image', 'bukti', 'checks'].includes(f.type) ? 'sm:col-span-2' : ''}>
+        <div key={f.name} className={['textarea', 'image', 'pdf', 'bukti', 'checks'].includes(f.type) ? 'sm:col-span-2' : ''}>
           <label className="mb-1 block text-sm font-medium">{f.label}</label>
           <Field f={f} value={form[f.name]} onChange={(v) => { onFieldChange?.(f, form[f.name], v); setForm((p) => ({ ...p, [f.name]: v })); }} />
         </div>

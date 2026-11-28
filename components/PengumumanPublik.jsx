@@ -8,6 +8,7 @@ import { optimizeUrl } from '../lib/cdn';
 import { muatProfil } from '../lib/profil';
 import { idAman, tglPengumuman } from '../lib/pengumuman';
 import BagikanPengumuman from './BagikanPengumuman';
+import LampiranPdf from './LampiranPdf';
 
 // Halaman publik satu pengumuman (tujuan tautan bagikan): /pengumuman?id=<ID>
 export default function PengumumanPublik() {
@@ -58,6 +59,7 @@ export default function PengumumanPublik() {
           </div>
           <h1 className="mt-2 text-2xl font-bold">{a.judul}</h1>
           <p className="mt-4 whitespace-pre-line break-words leading-relaxed text-slate-700">{a.isi}</p>
+          <LampiranPdf url={a.lampiranPdfUrl} />
           <div className="mt-6 flex items-center justify-between gap-3 border-t pt-4">
             <p className="min-w-0 text-xs text-slate-500">{profil.namaYayasan}{profil.statusHukum ? ` · ${profil.statusHukum}` : ''}</p>
             <BagikanPengumuman pengumuman={a} opsi={opsi} />
