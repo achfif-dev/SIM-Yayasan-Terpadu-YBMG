@@ -24,6 +24,7 @@ import BagikanFoto from '../../components/BagikanFoto';
 import LaporanKas from '../../components/LaporanKas';
 import { DEFAULT_TAMPILAN, TAMPILAN_GROUPS, applyTheme, mergeTampilan } from '../../lib/tampilan';
 import { clearCache } from '../../lib/hemat';
+import BagikanPengumuman from '../../components/BagikanPengumuman';
 import { simpanRingkasan } from '../../lib/ringkasan';
 import { isCloudinaryOn } from '../../lib/cdn';
 import { BIDANG, DANA, normBidang, normDana } from '../../lib/bidang';
@@ -915,7 +916,7 @@ export default function AdminPage() {
         {tab === 'donatur' && <AdminDonatur />}
         {tab === 'berita' && (
           <CrudTab col="announcements" fields={ANN_FIELDS} sort={byTanggal}
-            renderItem={(a) => (<><p className="font-semibold">{a.sematkan === 'Ya' && '📌 '}{a.judul}</p><p className="truncate text-slate-500">{a.tanggal} · {a.lembaga || 'Umum'}</p></>)} />
+            renderItem={(a) => (<><p className="font-semibold">{a.sematkan === 'Ya' && '📌 '}{a.judul}</p><p className="truncate text-slate-500">{a.tanggal} · {a.lembaga || 'Umum'}</p><div className="mt-1"><BagikanPengumuman pengumuman={a} kecil /></div></>)} />
         )}
         {tab === 'kegiatan' && (
           <CrudTab col="events" fields={EVT_FIELDS} sort={byTanggalAsc}

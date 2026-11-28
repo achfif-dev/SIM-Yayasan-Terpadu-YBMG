@@ -9,6 +9,7 @@ import { CACHE_TTL, cached, useInView } from '../lib/hemat';
 import { BULAN, BULAN_SINGKAT } from '../lib/laporan';
 import KalenderBulanan from './KalenderBulanan';
 import BagikanFoto from './BagikanFoto';
+import BagikanPengumuman from './BagikanPengumuman';
 import { buatICS, googleKalenderUrl, jadwalPekan, teksWA, teksWAPekan, unduhICS, waUrl } from '../lib/kalender';
 import { KELOMPOK, berikutnya, berikutnyaTanpaLibur, pengecualianTeks, polaTeks, tglHijriTeks } from '../lib/rutin';
 
@@ -192,7 +193,10 @@ export default function Konten({ institutions = [], showBerita = true, showGaler
                   </div>
                   <h4 className="mt-2 font-bold">{a.judul}</h4>
                   <p className="mt-1 line-clamp-3 whitespace-pre-line text-sm text-slate-600">{a.isi}</p>
-                  <button className="mt-3 text-sm font-semibold text-brand-700 hover:underline" onClick={() => setDetail(a)}>Baca selengkapnya</button>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <button className="text-sm font-semibold text-brand-700 hover:underline" onClick={() => setDetail(a)}>Baca selengkapnya</button>
+                    <BagikanPengumuman pengumuman={a} opsi={opsiKal} kecil />
+                  </div>
                 </div>
               </article>
             ))}
@@ -275,6 +279,7 @@ export default function Konten({ institutions = [], showBerita = true, showGaler
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><Tag>{detail.lembaga || 'Umum'}</Tag><span>{tglPanjang(detail.tanggal)}</span></div>
             <h3 className="mt-2 text-xl font-bold">{detail.judul}</h3>
             <p className="mt-3 whitespace-pre-line leading-relaxed text-slate-700">{detail.isi}</p>
+            <div className="mt-5 border-t pt-4"><BagikanPengumuman pengumuman={detail} opsi={opsiKal} /></div>
           </div>
         </Modal>
       )}

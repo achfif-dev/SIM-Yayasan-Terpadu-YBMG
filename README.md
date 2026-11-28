@@ -157,3 +157,9 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - `panitia` kini divalidasi di rules (nama wajib, `publik` boolean, susunan/RAB berupa daftar); sebelumnya semua tulisan admin diterima apa adanya.
 - Hapus kegiatan kini bertahap per batch, dokumen kegiatan dan jejak audit ditulis atomik (sebelumnya hapus satu per satu tanpa jejak, bisa menyisakan data yatim).
 - Menyimpan ulang Undangan tidak lagi merusak `createdAt` (Timestamp berubah menjadi objek biasa lewat `JSON.stringify`).
+
+## Bagikan pengumuman (28 November 2026)
+- Tiap pengumuman punya tautan publik **`/pengumuman?id=<ID>`** (halaman `app/pengumuman/page.js`, tampilan `components/PengumumanPublik.jsx`). Judul, ringkasan isi, dan gambar pratinjau (foto pengumuman, atau logo yayasan bila tak ada foto) dibuat di server sehingga tampil rapi saat tautan ditempel di WhatsApp/Facebook/Telegram.
+- Tombol **Bagikan** (`components/BagikanPengumuman.jsx`) ada di kartu pengumuman beranda, jendela "Baca selengkapnya", halaman pengumuman, dan **Admin → Berita** (tiap baris). Pilihan: lembar bagikan HP, WhatsApp (teks siap kirim + tautan), Facebook, Telegram, salin tautan, salin teks lengkap.
+- Logika murni di `lib/pengumuman.js`, tes di `tests/pengumuman.test.js`. Rules Firestore **tidak perlu diubah** (`announcements` sudah terbaca publik).
+- Catatan: pengumuman yang dihapus akan menampilkan "Pengumuman tidak tersedia". Pratinjau tautan di-cache ±5 menit (server) dan lebih lama di sisi WhatsApp/Facebook.
