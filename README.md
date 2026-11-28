@@ -169,3 +169,9 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - **Hanya lewat Cloudinary** (tidak disimpan di Firestore: batas dokumen ±1 MiB dan boros kuota baca). Vercel tidak ikut menanggung lalu lintas unduhan.
 - Setelan wajib: (1) Cloudinary → Settings → Security → centang **Allow delivery of PDF and ZIP files**; (2) buat preset **unsigned terpisah** (Allowed formats: `pdf`, folder `pengumuman-pdf`), lalu isi `NEXT_PUBLIC_CLOUDINARY_PDF_PRESET` di Vercel dan **Redeploy**. Tanpa variabel ini kolom PDF di admin dinonaktifkan.
 - Menghapus lampiran di form hanya melepasnya dari pengumuman; berkas tetap di Cloudinary (hapus manual di Media Library bila perlu). Berkas PDF berupa URL publik: jangan unggah dokumen rahasia.
+
+## Bagikan dengan foto/brosur
+- **Kegiatan** berfoto: tombol **WhatsApp** kini menyertakan tautan foto/brosur di teks (WhatsApp menampilkan pratinjau gambarnya), dan di HP muncul tombol **Bagikan + foto** yang mengirim berkas fotonya langsung lewat lembar bagikan (WhatsApp, Instagram, Telegram, dll.) beserta teks kegiatan. Bila perangkat tak mendukung berkas, otomatis jatuh ke WhatsApp berisi teks + tautan foto.
+- **Pengumuman** berfoto: **Bagikan + foto ke aplikasi** mengirim fotonya; tombol WhatsApp/Facebook/Telegram memakai tautan halaman pengumuman yang sudah punya pratinjau foto (Open Graph).
+- Foto yang tersimpan di Firestore (tanpa Cloudinary) tetap bisa dikirim sebagai berkas lewat lembar bagikan, tetapi tidak bisa dijadikan tautan di teks.
+- Logika: `bagikanGambar` di `lib/bagikan.js`, `gambarBagikanUrl` di `lib/cdn.js`, `teksWA` di `lib/kalender.js`.

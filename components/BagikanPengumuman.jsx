@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Copy, Facebook, Link as LinkIcon, MessageCircle, Send, Share2, X } from 'lucide-react';
-import { bisaLembarBagikan, salinTeks } from '../lib/bagikan';
+import { bagikanGambar, bisaLembarBagikan, salinTeks } from '../lib/bagikan';
 import { muatProfil } from '../lib/profil';
 import { fbPengumumanUrl, ringkas, teksPengumuman, telegramPengumumanUrl, urlPengumuman, waPengumumanUrl } from '../lib/pengumuman';
 
@@ -38,6 +38,11 @@ export default function BagikanPengumuman({ pengumuman, opsi = {}, kecil = false
 
   const lembar = async () => {
     try {
+      // Pengumuman berfoto: kirim fotonya sekalian (teks + tautan di keterangan); bila tak didukung, bagikan tautan saja
+      if (pengumuman.gambarUrl) {
+        const r = await bagikanGambar({ gambarUrl: pengumuman.gambarUrl, nama: pengumuman.judul, teks });
+        if (r !== 'gagal') return;
+      }
       await navigator.share({ title: pengumuman.judul, text: ringkas(pengumuman.isi, 140), url: link });
     } catch (e) {
       if (!e || e.name !== 'AbortError') setPesan('Gagal membuka lembar bagikan. Pakai tombol lain.');
@@ -63,7 +68,7 @@ export default function BagikanPengumuman({ pengumuman, opsi = {}, kecil = false
             </div>
             <p className="line-clamp-2 rounded-xl bg-white p-3 text-sm font-semibold text-slate-700">{pengumuman.judul}</p>
             <input readOnly value={link} aria-label="Tautan pengumuman" className="inp w-full text-xs" onFocus={(e) => e.target.select()} />
-            {bisaShare && <button type="button" className={item} onClick={lembar}><Share2 size={18} /> Bagikan ke aplikasi…</button>}
+            {bisaShare && <button type="button" className={item} onClick={lembar}><Share2 size={18} /> {pengumuman.gambarUrl ? 'Bagikan + foto ke aplikasi…' : 'Bagikan ke aplikasi…'}</button>}
             <button type="button" className={item} onClick={() => buka_(waPengumumanUrl(teks))}><MessageCircle size={18} /> WhatsApp</button>
             <button type="button" className={item} onClick={() => buka_(fbPengumumanUrl(link))}><Facebook size={18} /> Facebook</button>
             <button type="button" className={item} onClick={() => buka_(telegramPengumumanUrl(link, pengumuman.judul))}><Send size={18} /> Telegram</button>

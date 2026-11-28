@@ -46,3 +46,19 @@ describe('lampiran pdf', () => {
     expect(teksPengumuman({ judul: 'X', lampiranPdfUrl: u }, {})).toContain('fl_attachment');
   });
 });
+
+import { gambarBagikanUrl } from '../lib/cdn';
+import { teksWA } from '../lib/kalender';
+describe('bagikan kegiatan dengan foto', () => {
+  const u = 'https://res.cloudinary.com/ybmg/image/upload/v1/kegiatan/a.png';
+  it('URL gambar bagikan: hanya https, Cloudinary jadi JPG ringan', () => {
+    expect(gambarBagikanUrl(u)).toBe('https://res.cloudinary.com/ybmg/image/upload/f_jpg,q_auto,w_1200/v1/kegiatan/a.png');
+    expect(gambarBagikanUrl('data:image/webp;base64,AAAA')).toBe('');
+    expect(gambarBagikanUrl('https://contoh.id/a.jpg')).toBe('https://contoh.id/a.jpg');
+  });
+  it('teks WhatsApp kegiatan memuat tautan foto bila ada', () => {
+    const t = teksWA({ judul: 'Kajian', tanggal: '2026-12-01', gambarUrl: u }, { namaYayasan: 'YBMG' });
+    expect(t).toContain('Foto/brosur: https://res.cloudinary.com/ybmg/image/upload/f_jpg');
+    expect(teksWA({ judul: 'Kajian', tanggal: '2026-12-01' }, { namaYayasan: 'YBMG' })).not.toContain('Foto/brosur');
+  });
+});

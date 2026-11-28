@@ -11,6 +11,7 @@ import KalenderBulanan from './KalenderBulanan';
 import BagikanFoto from './BagikanFoto';
 import BagikanPengumuman from './BagikanPengumuman';
 import LampiranPdf from './LampiranPdf';
+import { bagikanGambar, bisaLembarBagikan } from '../lib/bagikan';
 import { buatICS, googleKalenderUrl, jadwalPekan, teksWA, teksWAPekan, unduhICS, waUrl } from '../lib/kalender';
 import { KELOMPOK, berikutnya, berikutnyaTanpaLibur, pengecualianTeks, polaTeks, tglHijriTeks } from '../lib/rutin';
 
@@ -296,14 +297,30 @@ export default function Konten({ institutions = [], showBerita = true, showGaler
 
 // Tombol tambah ke kalender + bagikan WhatsApp untuk satu kegiatan / aturan rutin
 function AksiKegiatan({ item, opsi }) {
+  const [sibuk, setSibuk] = useState(false);
+  const [bisaShare, setBisaShare] = useState(false);
+  useEffect(() => { setBisaShare(bisaLembarBagikan()); }, []);
   const g = googleKalenderUrl(item, opsi);
   if (!g) return null;
   const aksi = 'inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100';
+  const teks = teksWA(item, opsi);
+  // Kegiatan berfoto/berbrosur: kirim fotonya sekalian (lembar bagikan HP). Bila perangkat tak mendukung, WhatsApp tetap memuat tautan fotonya.
+  const kirimFoto = async () => {
+    setSibuk(true);
+    const r = await bagikanGambar({ gambarUrl: item.gambarUrl, nama: item.judul, teks });
+    setSibuk(false);
+    if (r === 'gagal') window.open(waUrl(teks), '_blank', 'noopener,noreferrer');
+  };
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       <a className={aksi} href={g} target="_blank" rel="noopener noreferrer"><CalendarPlus size={13} /> Google Kalender</a>
       <button type="button" className={aksi} onClick={() => unduhICS(buatICS([item], opsi), 'kegiatan.ics')}>.ics (Apple/Outlook)</button>
-      <a className={aksi} href={waUrl(teksWA(item, opsi))} target="_blank" rel="noopener noreferrer"><Share2 size={13} /> WhatsApp</a>
+      <a className={aksi} href={waUrl(teks)} target="_blank" rel="noopener noreferrer"><Share2 size={13} /> WhatsApp</a>
+      {item.gambarUrl && bisaShare && (
+        <button type="button" className={aksi} disabled={sibuk} onClick={kirimFoto}>
+          {sibuk ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />} Bagikan + foto
+        </button>
+      )}
     </div>
   );
 }
