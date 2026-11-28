@@ -71,7 +71,9 @@ service cloud.firestore {
     match /routine_events/{id} {
       allow read: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.frekuensi in ['harian', 'mingguan', 'dua_pekan', 'bulanan_tanggal', 'bulanan_pekan', 'tahunan', 'hijriah_bulanan', 'hijriah_tahunan']
+        && request.resource.data.frekuensi in ['harian', 'mingguan', 'dua_pekan', 'bulanan_tanggal', 'bulanan_pekan', 'tahunan', 'hijriah_bulanan', 'hijriah_tahunan',
+          'bulanan_2', 'bulanan_3', 'bulanan_4', 'bulanan_5',
+          'hijriah_bulanan_2', 'hijriah_bulanan_3', 'hijriah_bulanan_4', 'hijriah_bulanan_5']
         && request.resource.data.judul is string && request.resource.data.judul.size() > 0
         && request.resource.data.mulai is string;
       allow delete: if isAdmin();

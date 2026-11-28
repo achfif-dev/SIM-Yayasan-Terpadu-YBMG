@@ -106,7 +106,9 @@ const GESER_OPS = [
   { value: '-1', label: 'Sehari lebih lambat (sering cocok dgn penetapan Kemenag RI)' },
   { value: '1', label: 'Sehari lebih cepat' },
 ];
-const HIJRI = ADA('hijriah_bulanan', 'hijriah_tahunan');
+const BULANAN_N = ['bulanan_2', 'bulanan_3', 'bulanan_4', 'bulanan_5'];
+const HIJRI_N = ['hijriah_bulanan_2', 'hijriah_bulanan_3', 'hijriah_bulanan_4', 'hijriah_bulanan_5'];
+const HIJRI = ADA('hijriah_bulanan', 'hijriah_tahunan', ...HIJRI_N);
 // `when` = field hanya tampil bila fungsi mengembalikan true (lihat FormFields)
 const RTN_FIELDS = [
   { name: 'judul', label: 'Nama Kegiatan Rutin', required: true },
@@ -114,12 +116,12 @@ const RTN_FIELDS = [
   { name: 'hari', label: 'Hari pelaksanaan', type: 'checks', options: HARI_OPS, init: [], when: ADA('mingguan') },
   { name: 'pekanKe', label: 'Pekan ke-', type: 'select', options: PEKAN_OPS, when: ADA('bulanan_pekan') },
   { name: 'hariPekan', label: 'Hari', type: 'select', options: HARI_OPS, init: '5', when: ADA('bulanan_pekan') },
-  { name: 'tanggal', label: 'Tanggal (angka terakhir bulan dipakai bila bulannya lebih pendek)', type: 'number', min: 1, init: 1, when: ADA('bulanan_tanggal', 'tahunan', 'hijriah_tahunan') },
+  { name: 'tanggal', label: 'Tanggal (angka terakhir bulan dipakai bila bulannya lebih pendek)', type: 'number', min: 1, init: 1, when: ADA('bulanan_tanggal', ...BULANAN_N, 'tahunan', 'hijriah_tahunan') },
   { name: 'bulan', label: 'Bulan', type: 'select', options: BULAN_OPS, when: ADA('tahunan') },
   { name: 'bulanH', label: 'Bulan Hijriah', type: 'select', options: BULAN_H_OPS, when: ADA('hijriah_tahunan') },
-  { name: 'tanggalDaftar', label: 'Tanggal Hijriah (1–30, pisahkan koma, mis. 13,14,15)', when: ADA('hijriah_bulanan') },
+  { name: 'tanggalDaftar', label: 'Tanggal Hijriah (1–30, pisahkan koma, mis. 13,14,15)', when: ADA('hijriah_bulanan', ...HIJRI_N) },
   { name: 'geserHijri', label: 'Koreksi kalender Hijriah', type: 'select', options: GESER_OPS, when: HIJRI },
-  { name: 'mulai', label: 'Mulai berlaku (untuk "2 pekan sekali" = tanggal pelaksanaan pertama)', type: 'date', required: true },
+  { name: 'mulai', label: 'Mulai berlaku (untuk "2 pekan sekali" = tanggal pelaksanaan pertama; untuk "tiap N bulan" = bulan pertama dihitung dari sini)', type: 'date', required: true },
   { name: 'sampai', label: 'Berakhir pada (kosongkan = tanpa batas)', type: 'date' },
   { name: 'jamMulai', label: 'Jam Mulai', type: 'time' },
   { name: 'jamSelesai', label: 'Jam Selesai', type: 'time' },
