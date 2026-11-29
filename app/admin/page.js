@@ -6,7 +6,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
-import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen } from 'lucide-react';
+import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
 import { cekAdmin, isOwnerEmail } from '../../lib/admin';
@@ -17,6 +17,7 @@ import AdminKepanitiaan from '../../components/AdminKepanitiaan';
 import AdminNotulen from '../../components/AdminNotulen';
 import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
+import AdminSurat from '../../components/AdminSurat';
 import AdminAset from '../../components/AdminAset';
 import { KATEGORI_AMAL } from '../../lib/amaliyah';
 import { pdfAman } from '../../lib/pengumuman';
@@ -57,6 +58,9 @@ const INST_FIELDS = [
   { name: 'deskripsi', label: 'Deskripsi', type: 'textarea' },
   { name: 'logoUrl', label: 'Logo Lembaga', type: 'image', folder: 'logos' },
   { name: 'kepalaUnit', label: 'Kepala Unit' },
+  { name: 'alamat', label: 'Alamat (untuk kop surat; kosong = alamat yayasan. Data lembaga terbaca publik seperti profil yayasan)', type: 'textarea', rows: 2 },
+  { name: 'telepon', label: 'Telepon (untuk kop surat)' },
+  { name: 'email', label: 'Email (untuk kop surat)' },
   { name: 'programUnggulan', label: 'Program Unggulan', type: 'textarea' },
   { name: 'urutan', label: 'Nomor Urut Tampil', type: 'number' },
 ];
@@ -804,6 +808,7 @@ const TABS = [
   { id: 'notulen', label: 'Notulen Rapat', icon: FileText, grup: 'konten' },
   { id: 'kepanitiaan', label: 'Kepanitiaan', icon: ClipboardList, grup: 'konten' },
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
+  { id: 'surat', label: 'Surat', icon: ScrollText, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan' },
   { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten' },
   { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten' },
@@ -950,6 +955,7 @@ export default function AdminPage() {
         {tab === 'notulen' && <AdminNotulen key={fokus.notulen || 'daftar'} awalId={fokus.notulen} onBukaKepanitiaan={bukaKegiatan} />}
         {tab === 'kepanitiaan' && <AdminKepanitiaan key={fokus.kegiatan || 'daftar'} awalId={fokus.kegiatan} onBukaNotulen={bukaNotulen} />}
         {tab === 'undangan' && <AdminUndangan />}
+        {tab === 'surat' && <AdminSurat />}
         {tab === 'aset' && <AdminAset isOwner={isOwnerEmail(user?.email)} />}
         {tab === 'donatur' && <AdminDonatur />}
         {tab === 'berita' && (

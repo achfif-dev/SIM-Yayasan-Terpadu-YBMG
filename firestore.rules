@@ -52,6 +52,19 @@ service cloud.firestore {
         && d.get('pembahasan', '') is string && d.get('pembahasan', '').size() <= 30000;
     }
 
+    // Surat (resmi / tidak resmi): judul wajib, ragam/kop/status dibatasi, jumlah blok & penandatangan dibatasi agar dokumen tidak membengkak
+    function validSurat() {
+      let d = request.resource.data;
+      return d.judul is string && d.judul.size() > 0 && d.judul.size() <= 300
+        && d.get('status', 'Draf') in ['Draf', 'Final']
+        && d.get('ragam', 'resmi') in ['resmi', 'tidak_resmi']
+        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'unit', 'tanpa']
+        && d.get('nomorMode', 'manual') in ['manual', 'otomatis', 'tanpa']
+        && d.get('isi', []) is list && d.get('isi', []).size() <= 60
+        && d.get('ttd', []) is list && d.get('ttd', []).size() <= 3
+        && d.get('nomorUrut', 0) is int;
+    }
+
     // Koleksi yang tampil di beranda: baca publik, tulis hanya admin
     match /settings/{id}      { allow read: if true; allow write: if isAdmin(); }
     match /institutions/{id}  { allow read: if true; allow write: if isAdmin(); }
@@ -152,6 +165,22 @@ service cloud.firestore {
 
     // Undangan (surat/kartu): hanya admin
     match /undangan/{id} { allow read, write: if isAdmin(); }
+
+    // Surat keluar yayasan/lembaga/unit: hanya admin (memuat nama penerima dan isi surat)
+    match /surat/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validSurat();
+      allow delete: if isAdmin();
+    }
+
+    // Penghitung nomor surat (ID = TAHUN_KODE): hanya bisa naik tepat +1 per tulisan, tidak bisa mundur, loncat, atau dihapus.
+    // Ditulis dalam transaksi yang sama dengan suratnya (lib/suratDb.js) sehingga dua admin tidak mendapat nomor kembar.
+    match /surat_nomor/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.terakhir == 1;
+      allow update: if isAdmin() && request.resource.data.terakhir == resource.data.terakhir + 1;
+      allow delete: if false;
+    }
 
     // Notulen rapat (memuat pembahasan internal): hanya admin. Tidak pernah dibuka publik; hanya hasil keputusan yang
     // disalin ke `panitia` lewat tombol "Terapkan" (lib/notulenKegiatan.js).

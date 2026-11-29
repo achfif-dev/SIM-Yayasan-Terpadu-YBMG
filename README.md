@@ -175,3 +175,13 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - **Pengumuman** berfoto: **Bagikan + foto ke aplikasi** mengirim fotonya; tombol WhatsApp/Facebook/Telegram memakai tautan halaman pengumuman yang sudah punya pratinjau foto (Open Graph).
 - Foto yang tersimpan di Firestore (tanpa Cloudinary) tetap bisa dikirim sebagai berkas lewat lembar bagikan, tetapi tidak bisa dijadikan tautan di teks.
 - Logika: `bagikanGambar` di `lib/bagikan.js`, `gambarBagikanUrl` di `lib/cdn.js`, `teksWA` di `lib/kalender.js`.
+
+## Surat (Admin → Surat) — resmi & tidak resmi, atas nama yayasan / lembaga / unit
+- **Atas nama**: Yayasan, Lembaga, Unit (sub unit), atau **Tanpa kop**. Kop lembaga/unit memakai nama, logo, dan (bila diisi di Admin → Lembaga: kolom *Alamat/Telepon/Email*) kontak lembaga itu sendiri; kosong = kontak yayasan. Kop unit menyebut induknya. Lembaga dicocokkan lewat **ID** (tahan ganti nama); jika lembaganya sudah dihapus, PDF **ditolak** (dulu diam-diam memakai kop yayasan; perbaikan ini juga berlaku untuk Undangan).
+- **Ragam**: resmi (kop, nomor, lampiran, perihal, tembusan) atau tidak resmi (tanpa kop/nomor). **Bentuk**: surat dinas, atau bertajuk (SURAT TUGAS / KETERANGAN / REKOMENDASI).
+- **Kerangka** (bisa diubah total): resmi umum, permohonan, pemberitahuan/edaran, tugas, keterangan, rekomendasi, surat biasa, atau kosong. Isi = **blok** yang bisa ditambah/diurutkan/dihapus: paragraf, daftar butir (1. / a. / •), dan rincian (label : isi; isi kosong = garis titik).
+- **Nomor**: ketik sendiri, **otomatis**, atau tanpa nomor. Otomatis: `{no}/{kode}/{bulan}/{tahun}` (mis. `012/YBMG/SK/XI/2026`), urutan terpisah per kode & tahun. Tombol *Terbitkan nomor & simpan* menulis penghitung (`surat_nomor`), surat, dan audit dalam **satu transaksi**; rules hanya mengizinkan penghitung naik tepat +1. Nomor yang terbit tidak dipakai ulang walau suratnya dihapus. Setelah terbit, tanggal/kode/pola dikunci.
+- Tanda tangan (maks. 3), "Mengetahui", stempel, tembusan, PDF (jsPDF), teks WhatsApp, duplikat, cari & filter status, muat bertahap (40 per halaman).
+- Semua tambah/ubah/terbit/hapus tercatat di `audit_log`. Surat ikut **Cadangan**; penghitung nomor hanya diarsipkan (tidak dipulihkan agar urutan tidak mundur; setelah proyek dibangun ulang, cek nomor terakhir sebelum menerbitkan).
+- **Wajib**: publikasikan ulang `firestore.rules` (koleksi baru `surat`, `surat_nomor`).
+- Logika murni `lib/surat.js`, Firestore `lib/suratDb.js`, PDF `pdfSurat` di `lib/pdfdoc.js`, tes `tests/surat.test.js`.
