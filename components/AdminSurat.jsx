@@ -74,6 +74,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
   const [lama, setLama] = useState(id ? awal : null); // keadaan tersimpan terakhir, untuk jejak audit "sebelum"
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [konfNomor, setKonfNomor] = useState(false); // konfirmasi terbit nomor tampil di halaman (confirm() bisa diblokir di PWA/webview)
   const set = (patch) => setS((p) => ({ ...p, ...patch }));
   const ttdAset = aset.filter((a) => a.jenis === 'Tanda tangan');
   const stmAset = aset.filter((a) => a.jenis === 'Stempel');
@@ -145,16 +146,26 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
       setS(data);
       setMsg('Tersimpan ✓');
       await onSaved();
-    } catch (e) { setMsg(`Gagal: ${e.message}`); }
+    } catch (e) { setMsg(`Gagal: ${galatFirestore(e)}`); }
     setBusy(false);
   };
 
-  const terbitkan = async () => {
+  const galatFirestore = (e) => (e?.code === 'permission-denied'
+    ? 'Ditolak Firestore (permission-denied). Publikasikan ulang firestore.rules terbaru (koleksi surat & surat_nomor) di Firebase Console, lalu coba lagi.'
+    : e?.message || String(e));
+
+  // Langkah 1: periksa isian dan tampilkan konfirmasi di halaman. Langkah 2 (terbitkan) dijalankan dari tombol konfirmasi.
+  const mintaTerbit = () => {
     const salah = validasiSurat(s);
-    if (salah) { setMsg(salah); return; }
-    if (!confirm(`Terbitkan nomor surat sekarang?\n\nContoh bentuk: ${contohNomor.replace(/^001/, '###')}\nNomor tidak bisa ditarik kembali, dan surat otomatis berstatus Final.`)) return;
-    setBusy(true);
+    if (salah) { setKonfNomor(false); setMsg(salah); return; }
     setMsg('');
+    setKonfNomor(true);
+  };
+
+  const terbitkan = async () => {
+    setKonfNomor(false);
+    setBusy(true);
+    setMsg('Menerbitkan nomor…');
     try {
       const data = { ...s, judul: String(s.judul || '').trim() || namaSurat(s) };
       const r = await terbitkanNomor({ id: docId, data });
@@ -164,7 +175,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
       setS(baru);
       setMsg(`Nomor terbit: ${r.nomor} ✓`);
       await onSaved();
-    } catch (e) { setMsg(`Gagal menerbitkan nomor: ${e.message}`); }
+    } catch (e) { setMsg(`Gagal menerbitkan nomor: ${galatFirestore(e)}`); }
     setBusy(false);
   };
 
@@ -245,12 +256,28 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
           {s.nomorMode === 'otomatis' && (
             <>
               <Kolom label="Kode surat"><input className="inp" value={s.kodeSurat} disabled={terbit} onChange={(e) => set({ kodeSurat: e.target.value })} placeholder="mis. YBMG/SK" /></Kolom>
-              <Kolom label="Pola nomor"><input className="inp" value={s.polaNomor} disabled={terbit} onChange={(e) => set({ polaNomor: e.target.value })} /></Kolom>
+              <Kolom label="Pola nomor (bukan nomor jadi — biarkan berisi {no} dst.)">
+                <input className="inp" value={s.polaNomor} disabled={terbit} onChange={(e) => set({ polaNomor: e.target.value })} placeholder={POLA_NOMOR} />
+                {!terbit && !String(s.polaNomor || '').includes('{no}') && (
+                  <p className="mt-1 text-xs text-red-700">
+                    Pola harus memuat <code>{'{no}'}</code>; nomor jadi (mis. 001/…) tidak diketik di sini, nomor dibuat otomatis dari pola ini.{' '}
+                    <button type="button" className="font-semibold underline" onClick={() => set({ polaNomor: POLA_NOMOR })}>Pakai pola bawaan</button>
+                    {' '}atau ganti “Nomor surat” ke <i>Ketik sendiri</i> bila ingin mengetik nomor sendiri.
+                  </p>
+                )}
+              </Kolom>
               <div className="space-y-2 sm:col-span-2">
                 <p className="text-xs text-slate-500">Pola: <code>{'{no}'}</code> urutan 3 digit, <code>{'{kode}'}</code>, <code>{'{bulan}'}</code> romawi, <code>{'{tahun}'}</code>. Urutan berjalan sendiri per kode & tahun surat. Contoh hasil: <b>{contohNomor || '—'}</b></p>
                 {terbit
                   ? <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800"><Hash size={14} className="mr-1 inline" /> Nomor terbit: <b>{s.nomor}</b></p>
-                  : <button type="button" className="btn" onClick={terbitkan} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Hash size={14} />} Terbitkan nomor & simpan</button>}
+                  : <button type="button" className="btn" onClick={mintaTerbit} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Hash size={14} />} Terbitkan nomor & simpan</button>}
+                {konfNomor && !terbit && (
+                  <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    <p>Terbitkan nomor sekarang? Bentuk nomor mengikuti pola di atas (urutan berikutnya untuk kode &amp; tahun ini). Nomor <b>tidak bisa ditarik kembali</b> dan surat otomatis berstatus Final.</p>
+                    <div className="flex gap-2"><button type="button" className="btn" onClick={terbitkan}>Ya, terbitkan</button><button type="button" className="btn-light" onClick={() => setKonfNomor(false)}>Batal</button></div>
+                  </div>
+                )}
+                {msg && <p role="status" className={`rounded-lg p-3 text-sm ${/^(Gagal|Ditolak)|wajib|Isi |Pilih |Tanggal|Pola|Surat resmi|Bentuk/.test(msg) ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-700'}`}>{msg}</p>}
               </div>
             </>
           )}
