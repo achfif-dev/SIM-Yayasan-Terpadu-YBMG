@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, orderBy, query, serverTimestamp, startAfter, writeBatch } from 'firebase/firestore';
 import { ArrowLeft, Copy, Loader2, MessageCircle, Plus, Save, Trash2 } from 'lucide-react';
-import { getAuthInstance, getDb } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
+import { emailSaya, isiLog, refLog } from '../lib/audit';
 import { bukaWA, salinTeks } from '../lib/bagikan';
 import { daftarAset, siapkanTanda } from '../lib/aset';
 import { muatProfil } from '../lib/profil';
@@ -59,9 +60,17 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
       // sehingga createdAt dokumen lama rusak saat undangan disimpan ulang.
       const { id: _id, createdAt: _ca, createdBy: _cb, updatedAt: _ua, updatedBy: _ub, ...isiUndangan } = u; // eslint-disable-line no-unused-vars
       const data = JSON.parse(JSON.stringify({ ...isiUndangan, judul: String(u.judul || '').trim() || `Undangan ${u.acara}` }));
-      const me = getAuthInstance().currentUser?.email || '';
-      if (docId) await updateDoc(doc(getDb(), 'undangan', docId), { ...data, updatedAt: serverTimestamp(), updatedBy: me });
-      else { const ref = await addDoc(collection(getDb(), 'undangan'), { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me }); setDocId(ref.id); }
+      // Perubahan dan jejak audit ditulis dalam SATU batch (tidak ada perubahan tanpa jejak)
+      const db = getDb();
+      const me = emailSaya();
+      const ref = docId ? doc(db, 'undangan', docId) : doc(collection(db, 'undangan'));
+      const ringkas = (x) => ({ judul: x.judul || '', acara: x.acara || '', tanggal: x.tanggal || '', format: x.format || '', kop: x.kopJenis || '' });
+      const b = writeBatch(db);
+      if (docId) b.update(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me });
+      else b.set(ref, { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me });
+      b.set(refLog(), isiLog({ koleksi: 'undangan', aksi: docId ? 'ubah' : 'tambah', docId: ref.id, sebelum: docId ? ringkas(awal) : null, sesudah: ringkas(data), sumber: 'undangan' }));
+      await b.commit();
+      if (!docId) setDocId(ref.id);
       setMsg('Tersimpan ✓');
       await onSaved();
     } catch (e) { setMsg(`Gagal: ${e.message}`); }
@@ -70,7 +79,14 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
 
   const hapus = async () => {
     if (!docId || !confirm('Hapus undangan ini? Tidak bisa dibatalkan.')) return;
-    try { await deleteDoc(doc(getDb(), 'undangan', docId)); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
+    try {
+      const db = getDb();
+      const b = writeBatch(db);
+      b.delete(doc(db, 'undangan', docId));
+      b.set(refLog(), isiLog({ koleksi: 'undangan', aksi: 'hapus', docId, sebelum: { judul: u.judul || '', acara: u.acara || '', tanggal: u.tanggal || '' }, sumber: 'undangan' }));
+      await b.commit();
+      await onSaved(); onBack();
+    } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
 
   const buatPdf = async () => {
@@ -262,13 +278,34 @@ export default function AdminUndangan() {
   const [edit, setEdit] = useState(null); // { id, data }
   const [err, setErr] = useState('');
 
+  const [terakhir, setTerakhir] = useState(null);
+  const [habis, setHabis] = useState(true);
+  const [muatLagi, setMuatLagi] = useState(false);
+  const HALAMAN = 40; // baca per halaman (hemat kuota baca Spark); urut tanggal acara terbaru
+  const ambil = (setelah) => getDocs(setelah
+    ? query(collection(getDb(), 'undangan'), orderBy('tanggal', 'desc'), startAfter(setelah), limit(HALAMAN))
+    : query(collection(getDb(), 'undangan'), orderBy('tanggal', 'desc'), limit(HALAMAN)));
+
   const muat = useCallback(async () => {
     try {
-      const s = await getDocs(collection(getDb(), 'undangan'));
-      setList(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))));
+      const s = await getDocs(query(collection(getDb(), 'undangan'), orderBy('tanggal', 'desc'), limit(40)));
+      setList(s.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setTerakhir(s.docs[s.docs.length - 1] || null);
+      setHabis(s.docs.length < 40);
       setErr('');
     } catch (e) { setList([]); setErr(e?.code === 'permission-denied' ? 'Akses ditolak. Aturan Firestore terbaru (firestore.rules, koleksi undangan) belum dipublikasikan di Firebase Console.' : `Gagal memuat: ${e.message}`); }
   }, []);
+
+  const lebihLama = async () => {
+    setMuatLagi(true);
+    try {
+      const s = await ambil(terakhir);
+      setList((l) => [...(l || []), ...s.docs.map((d) => ({ id: d.id, ...d.data() }))]);
+      setTerakhir(s.docs[s.docs.length - 1] || terakhir);
+      setHabis(s.docs.length < HALAMAN);
+    } catch (e) { setErr(`Gagal memuat: ${e.message}`); }
+    setMuatLagi(false);
+  };
 
   useEffect(() => {
     muat();
@@ -298,6 +335,7 @@ export default function AdminUndangan() {
           </div>
         ))}
       </div>
+      {list && !habis && <div className="text-center"><button type="button" className="btn-light" onClick={lebihLama} disabled={muatLagi}>{muatLagi ? <Loader2 size={14} className="animate-spin" /> : null} Muat undangan lebih lama</button></div>}
     </div>
   );
 }

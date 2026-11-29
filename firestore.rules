@@ -163,8 +163,20 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
-    // Undangan (surat/kartu): hanya admin
-    match /undangan/{id} { allow read, write: if isAdmin(); }
+    // Undangan (surat/kartu): hanya admin; bentuk, jenis kop, dan jumlah penandatangan/rincian dibatasi
+    function validUndangan() {
+      let d = request.resource.data;
+      return d.judul is string && d.judul.size() > 0 && d.judul.size() <= 300
+        && d.get('format', 'surat') in ['surat', 'kartu']
+        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'panitia']
+        && d.get('ttd', []) is list && d.get('ttd', []).size() <= 3
+        && d.get('rincian', []) is list && d.get('rincian', []).size() <= 30;
+    }
+    match /undangan/{id} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validUndangan();
+      allow delete: if isAdmin();
+    }
 
     // Surat keluar yayasan/lembaga/unit: hanya admin (memuat nama penerima dan isi surat)
     match /surat/{id} {

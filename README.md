@@ -185,3 +185,8 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - Semua tambah/ubah/terbit/hapus tercatat di `audit_log`. Surat ikut **Cadangan**; penghitung nomor hanya diarsipkan (tidak dipulihkan agar urutan tidak mundur; setelah proyek dibangun ulang, cek nomor terakhir sebelum menerbitkan).
 - **Wajib**: publikasikan ulang `firestore.rules` (koleksi baru `surat`, `surat_nomor`).
 - Logika murni `lib/surat.js`, Firestore `lib/suratDb.js`, PDF `pdfSurat` di `lib/pdfdoc.js`, tes `tests/surat.test.js`.
+
+### Perbaikan lanjutan hasil audit (Undangan)
+- `firestore.rules`: koleksi `undangan` kini divalidasi (judul wajib, bentuk surat/kartu, jenis kop, maks. 3 penandatangan, maks. 30 rincian). **Publikasikan ulang rules.**
+- Tambah/ubah/hapus undangan kini tercatat di `audit_log` dalam satu `writeBatch`, dan daftar undangan dibaca bertahap (40 per halaman, tombol "Muat undangan lebih lama") untuk menghemat kuota baca.
+- `Kertas.kop` dibuat sinkron sehingga pemanggilan dari fungsi sinkron (`suratSatu`) tidak lagi bergantung pada kebetulan.
