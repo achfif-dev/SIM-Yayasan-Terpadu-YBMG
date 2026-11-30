@@ -15,6 +15,7 @@ import {
   suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
 } from '../lib/surat';
 import { hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/suratDb';
+import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { pdfSurat } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 
@@ -242,6 +243,10 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
             </Kolom>
           )}
           <Kolom label="Ukuran huruf"><select className="inp" value={s.ukuranHuruf} onChange={(e) => set({ ukuranHuruf: e.target.value })}>{UKURAN_HURUF.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
+          <Kolom label="Jenis huruf">
+            <select className="inp" value={s.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
+            <p className="mt-1 text-xs text-slate-500">{cariFont(s.fontSurat).catatan}</p>
+          </Kolom>
           {s.kopJenis !== 'tanpa' && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={s.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>}
         </div>
         {(s.kopJenis === 'lembaga' || s.kopJenis === 'unit') && <p className="text-xs text-slate-500">Alamat, telepon, dan email pada kop diambil dari data lembaga/unit (Admin → Lembaga). Bila kosong, dipakai data yayasan.</p>}

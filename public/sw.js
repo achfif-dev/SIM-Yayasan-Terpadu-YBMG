@@ -39,7 +39,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // Ikon & gambar statis: stale-while-revalidate
-  if (url.pathname.startsWith('/icons/') || /\.(png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(url.pathname)) {
+  if (url.pathname.startsWith('/icons/') || /\.(png|jpg|jpeg|svg|webp|ico|woff2?|ttf)$/i.test(url.pathname)) {
     e.respondWith(staleWhileRevalidate(req, CACHE_STATIS));
     return;
   }

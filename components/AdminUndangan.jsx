@@ -13,6 +13,7 @@ import {
   FORMAT, KOP, MAKS_PENANDA, TEMPLATE, UKURAN_HURUF, dataKop, daftarPenerima, isiDariKegiatan, penandaBaru, penerimaFinal,
   ringkasUndangan, teksUndangan, terapkanTemplate, undanganBaru, validasiUndangan,
 } from '../lib/undangan';
+import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { pdfUndangan } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 
@@ -142,6 +143,10 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
         <div className="grid gap-3 sm:grid-cols-2">
           <Kolom label="Bentuk"><select className="inp" value={u.format} onChange={(e) => set({ format: e.target.value })}>{FORMAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
           <Kolom label="Ukuran huruf"><select className="inp" value={u.ukuranHuruf} onChange={(e) => set({ ukuranHuruf: e.target.value })}>{UKURAN_HURUF.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
+          <Kolom label="Jenis huruf">
+            <select className="inp" value={u.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
+            <p className="mt-1 text-xs text-slate-500">{cariFont(u.fontSurat).catatan}</p>
+          </Kolom>
           <Kolom label="Kop atas nama">
             <select className="inp" value={u.kopJenis} onChange={(e) => set({ kopJenis: e.target.value })}>{KOP.filter(([v]) => v !== 'panitia' || u.tipe === 'kegiatan').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </Kolom>

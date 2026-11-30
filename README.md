@@ -190,3 +190,15 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - `firestore.rules`: koleksi `undangan` kini divalidasi (judul wajib, bentuk surat/kartu, jenis kop, maks. 3 penandatangan, maks. 30 rincian). **Publikasikan ulang rules.**
 - Tambah/ubah/hapus undangan kini tercatat di `audit_log` dalam satu `writeBatch`, dan daftar undangan dibaca bertahap (40 per halaman, tombol "Muat undangan lebih lama") untuk menghemat kuota baca.
 - `Kertas.kop` dibuat sinkron sehingga pemanggilan dari fungsi sinkron (`suratSatu`) tidak lagi bergantung pada kebetulan.
+
+## Jenis huruf Surat & Undangan (30 November 2026)
+
+Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (di samping Ukuran huruf): Arial/Helvetica (bawaan), Times New Roman, Calibri, Cambria, Verdana, Courier New.
+
+- Pilihan disimpan di dokumen sebagai `fontSurat`. Dokumen lama (tanpa isian ini) tetap tampil dengan font bawaan, jadi PDF lama tidak berubah.
+- Font Microsoft asli berlisensi dan tidak boleh disertakan. Yang dipakai adalah font bebas dengan **lebar huruf yang sama persis**: Liberation Serif (Times New Roman), Carlito (Calibri), Caladea (Cambria), Liberation Mono (Courier New). Verdana memakai DejaVu Sans yang **mirip, tidak identik**. Lisensi: `public/fonts/LICENSE-FONTS.txt`.
+- Berkas ada di `public/fonts/` (20 berkas, ±20 KB each, hanya huruf Latin). Font ditanam ke dalam PDF, sehingga tampilannya sama di semua HP/aplikasi PDF. Bila ada berkas yang tidak terunggah, PDF **gagal dengan pesan jelas** (tidak diam-diam memakai font lain).
+- Ukuran "Sedang/Kecil/Besar" dikalikan skala per font (`skala` di `lib/fontSurat.js`) agar tampak sama besar; Times pada ukuran sama tampak lebih kecil dari Arial. Ubah angkanya di sana bila terasa kurang pas.
+- Kop surat ikut memakai font yang dipilih. Notulen, LPJ, laporan kas, dan ucapan terima kasih belum diubah (tetap Helvetica).
+- Menambah font baru: letakkan 4 berkas `nama-regular|bold|italic|bolditalic.ttf` di `public/fonts/`, tambahkan satu baris di `FONT_SURAT`. Font variabel (satu berkas banyak ketebalan) tidak didukung jsPDF.
+- Teks tetap dibersihkan ke huruf Latin oleh `bersih()` di `lib/pdfdoc.js`, jadi tulisan Arab di PDF Surat/Undangan masih dibuang, apa pun font yang dipilih.
