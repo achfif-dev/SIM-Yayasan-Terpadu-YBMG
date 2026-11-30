@@ -203,3 +203,9 @@ Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (Arial/Helv
 - **Tampilan aplikasi:** semua teks Arab di aplikasi memakai Amiri (`app/globals.css`, memakai `unicode-range` sehingga huruf Latin tidak terpengaruh dan berkas hanya diunduh bila ada huruf Arab di halaman).
 - Belum didukung: tulisan Arab pada nama/jabatan penandatangan (kolom tanda tangan) dan pada notulen, LPJ, laporan kas, ucapan terima kasih (tetap Helvetica, huruf Arab dibuang).
 - Menambah font Latin: letakkan `nama-regular|bold|italic|bolditalic.ttf` di `public/fonts/`, tambah satu baris di `FONT_SURAT` (`lib/fontSurat.js`). Font variabel tidak didukung jsPDF.
+
+## Surat & Undangan: ukuran huruf, margin, kop
+- **Ukuran huruf** (Admin → Surat/Undangan → Tampilan & kop): *Otomatis* (isi 12 pt, nama kop 14, alamat kop 10, penandatangan 12, tembusan 11; dasar Peraturan ANRI No. 5/2021 Pasal 76), *Manual* per bagian, atau *Sederhana* (Kecil/Sedang/Besar, perilaku lama). Dokumen lama tanpa isian `ukuranMode` dibaca sebagai Sederhana. Logika di `lib/ukuranSurat.js`.
+- **Margin halaman** (surat & undangan A4): *Otomatis* kiri 3, kanan 2, atas 2, bawah 2,5 cm (ANRI Pasal 78), *Manual* (mm), atau *Sederhana* (rata, seperti dulu). Dokumen lama tanpa `marginMode` tetap margin lama. Kartu A5 tidak terpengaruh.
+- **Kop undangan** kini bisa *Unit (sub unit)* dan disimpan lewat ID lembaga (tahan ganti nama). **Wajib tempel ulang `firestore.rules`** (nilai `unit` pada `kopJenis` undangan); tanpa ini menyimpan undangan berkop unit ditolak.
+- Konfirmasi Terapkan kerangka & Hapus (Surat/Undangan) memakai dialog di halaman (`lib/konfirmasi.js`, `components/KonfirmasiHost.jsx`), bukan `window.confirm`. Pemakaian `confirm()` di modul lain belum diganti.

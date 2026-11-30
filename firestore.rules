@@ -168,7 +168,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.judul is string && d.judul.size() > 0 && d.judul.size() <= 300
         && d.get('format', 'surat') in ['surat', 'kartu']
-        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'panitia']
+        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'unit', 'panitia']
         && d.get('ttd', []) is list && d.get('ttd', []).size() <= 3
         && d.get('rincian', []) is list && d.get('rincian', []).size() <= 30;
     }

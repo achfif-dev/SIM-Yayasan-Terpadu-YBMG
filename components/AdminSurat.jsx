@@ -10,7 +10,7 @@ import { muatProfil } from '../lib/profil';
 import { newId } from '../lib/kegiatan';
 import { urutkanLembaga } from '../lib/lembaga';
 import {
-  BENTUK, GAYA_DAFTAR, KOP_SURAT, MAKS_BLOK, MAKS_PENANDA, MODE_NOMOR, POLA_NOMOR, RAGAM, STATUS_SURAT, TEMPLATE_SURAT, UKURAN_HURUF,
+  BENTUK, GAYA_DAFTAR, KOP_SURAT, MAKS_BLOK, MAKS_PENANDA, MODE_NOMOR, POLA_NOMOR, RAGAM, STATUS_SURAT, TEMPLATE_SURAT,
   blokBaru, dataKopSurat, formatNomor, klonBlok, kodeDefault, kopSuratHilang, namaSurat, penandaBaru, peringatanSurat, ringkasSurat,
   suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
 } from '../lib/surat';
@@ -19,6 +19,9 @@ import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { FONT_ARAB } from '../lib/fontArab';
 import { pdfSurat } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
+import PilihUkuranHuruf from './PilihUkuranHuruf';
+import PilihMargin from './PilihMargin';
+import { tanya } from '../lib/konfirmasi';
 
 const WARNA = { Draf: 'bg-amber-100 text-amber-800', Final: 'bg-emerald-100 text-emerald-800' };
 const Kolom = ({ label, children, penuh = false }) => (
@@ -71,7 +74,8 @@ function EditorBlok({ b, i, jumlah, onUbah, onHapus, onPindah }) {
 }
 
 function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
-  const [s, setS] = useState({ ...suratBaru(), ...awal });
+  // Surat lama belum punya ukuranMode → tetap 'lama' (tampilan tidak berubah); suratBaru() membawa 'otomatis'
+  const [s, setS] = useState(() => ({ ...suratBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') }));
   const [docId, setDocId] = useState(id);
   const [lama, setLama] = useState(id ? awal : null); // keadaan tersimpan terakhir, untuk jejak audit "sebelum"
   const [busy, setBusy] = useState(false);
@@ -117,8 +121,8 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
     set(patch);
   };
 
-  const pakaiKerangka = () => {
-    if (!confirm('Ganti perihal, salam, kalimat pembuka, isi, dan penutup dengan kerangka ini? Isian yang sudah diketik akan hilang.')) return;
+  const pakaiKerangka = async () => {
+    if (!(await tanya('Ganti perihal, salam, kalimat pembuka, isi, dan penutup dengan kerangka ini? Isian yang sudah diketik akan hilang.', { ya: 'Ganti' }))) return;
     set(terapkanTemplateSurat(s.templateId, s, kop || {}));
     setMsg('Kerangka diterapkan — lengkapi bagian bertanda “…”.');
   };
@@ -184,7 +188,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
   const hapus = async () => {
     if (!docId) return;
     const peringatanNomor = terbit ? `\n\nSurat ini sudah bernomor ${s.nomor}. Nomor itu TIDAK dipakai ulang (tercatat di riwayat).` : '';
-    if (!confirm(`Hapus surat ini? Tidak bisa dibatalkan.${peringatanNomor}`)) return;
+    if (!(await tanya(`Hapus surat ini? Tidak bisa dibatalkan.${peringatanNomor}`, { ya: 'Hapus' }))) return;
     try { await hapusSurat({ id: docId, lama: lama || s }); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
 
@@ -243,7 +247,6 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
               </select>
             </Kolom>
           )}
-          <Kolom label="Ukuran huruf"><select className="inp" value={s.ukuranHuruf} onChange={(e) => set({ ukuranHuruf: e.target.value })}>{UKURAN_HURUF.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
           <Kolom label="Jenis huruf">
             <select className="inp" value={s.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(s.fontSurat).catatan}</p>
@@ -252,6 +255,8 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
             <select className="inp" value={s.fontArab || 'amiri'} onChange={(e) => set({ fontArab: e.target.value })}>{FONT_ARAB.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">Dipakai bila surat memuat huruf Arab. Tulisan Arab di PDF berupa gambar (tidak bisa diseleksi).</p>
           </Kolom>
+          <PilihUkuranHuruf d={s} set={set} />
+          <PilihMargin d={s} set={set} />
           {s.kopJenis !== 'tanpa' && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={s.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>}
         </div>
         {(s.kopJenis === 'lembaga' || s.kopJenis === 'unit') && <p className="text-xs text-slate-500">Alamat, telepon, dan email pada kop diambil dari data lembaga/unit (Admin → Lembaga). Bila kosong, dipakai data yayasan.</p>}

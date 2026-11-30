@@ -2,6 +2,7 @@ import './globals.css';
 import { THEME_BOOT_SCRIPT } from '../lib/tampilan';
 import Splash from '../components/Splash';
 import PwaRegister from '../components/PwaRegister';
+import KonfirmasiHost from '../components/KonfirmasiHost';
 
 const FALLBACK_TITLE = 'Sistem Informasi Yayasan Terpadu';
 const FALLBACK_DESC = 'Sistem informasi manajemen yayasan: keagamaan, sosial, dan kemanusiaan.';
@@ -88,6 +89,7 @@ export default async function RootLayout({ children }) {
         <Splash logo={logoAman(p?.logoUrl)} nama={p?.namaYayasan || ''} status={p?.statusHukum || ''} />
         {children}
         <PwaRegister />
+        <KonfirmasiHost />
       </body>
     </html>
   );

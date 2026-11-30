@@ -10,20 +10,25 @@ import { daftarAset, siapkanTanda } from '../lib/aset';
 import { muatProfil } from '../lib/profil';
 import { newId } from '../lib/kegiatan';
 import {
-  FORMAT, KOP, MAKS_PENANDA, TEMPLATE, UKURAN_HURUF, dataKop, daftarPenerima, isiDariKegiatan, penandaBaru, penerimaFinal,
+  FORMAT, KOP, MAKS_PENANDA, TEMPLATE, cariLembaga, dataKop, daftarPenerima, isiDariKegiatan, penandaBaru, penerimaFinal,
   ringkasUndangan, teksUndangan, terapkanTemplate, undanganBaru, validasiUndangan,
 } from '../lib/undangan';
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { FONT_ARAB } from '../lib/fontArab';
 import { pdfUndangan } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
+import PilihUkuranHuruf from './PilihUkuranHuruf';
+import PilihMargin from './PilihMargin';
+import { tanya } from '../lib/konfirmasi';
+import { urutkanLembaga } from '../lib/lembaga';
 
 const Kolom = ({ label, children, penuh = false }) => (
   <div className={penuh ? 'sm:col-span-2' : ''}><label className="mb-1 block text-sm font-medium">{label}</label>{children}</div>
 );
 
 function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) {
-  const [u, setU] = useState({ ...undanganBaru(), ...awal });
+  // Undangan lama belum punya ukuranMode → tetap 'lama' (tampilan tidak berubah); undanganBaru() membawa 'otomatis'
+  const [u, setU] = useState(() => ({ ...undanganBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') }));
   const [docId, setDocId] = useState(id);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -33,6 +38,8 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
 
   const kop = useMemo(() => dataKop(profil, u, lembaga), [profil, u, lembaga]);
   const penerima = useMemo(() => penerimaFinal(u), [u]);
+  // Lembaga: semua entri (induk lalu sub unitnya, agar undangan lama tetap terbaca); Unit: hanya sub unit
+  const daftarLembaga = useMemo(() => urutkanLembaga(lembaga).filter((x) => x.namaLembaga && (u.kopJenis !== 'unit' || x._anak)), [lembaga, u.kopJenis]);
   const [teks, setTeks] = useState('');
   const [teksManual, setTeksManual] = useState(false);
   const teksOtomatis = useMemo(() => teksUndangan({ u, kop, nama: penerima[0] }), [u, kop, penerima]);
@@ -45,8 +52,8 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
     setMsg('Isian terisi dari kegiatan — silakan periksa dan ubah bila perlu.');
   };
 
-  const pakaiKerangka = () => {
-    if (!confirm('Ganti perihal, kalimat pembuka, dan penutup dengan kerangka ini?')) return;
+  const pakaiKerangka = async () => {
+    if (!(await tanya('Ganti perihal, kalimat pembuka, dan penutup dengan kerangka ini?', { ya: 'Ganti' }))) return;
     set(terapkanTemplate(u.templateId, u));
   };
 
@@ -80,7 +87,7 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
   };
 
   const hapus = async () => {
-    if (!docId || !confirm('Hapus undangan ini? Tidak bisa dibatalkan.')) return;
+    if (!docId || !(await tanya('Hapus undangan ini? Tidak bisa dibatalkan.', { ya: 'Hapus' }))) return;
     try {
       const db = getDb();
       const b = writeBatch(db);
@@ -143,7 +150,6 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
         <h3 className="font-bold">2. Tampilan & kop</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Kolom label="Bentuk"><select className="inp" value={u.format} onChange={(e) => set({ format: e.target.value })}>{FORMAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
-          <Kolom label="Ukuran huruf"><select className="inp" value={u.ukuranHuruf} onChange={(e) => set({ ukuranHuruf: e.target.value })}>{UKURAN_HURUF.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
           <Kolom label="Jenis huruf">
             <select className="inp" value={u.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(u.fontSurat).catatan}</p>
@@ -153,11 +159,19 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
             <p className="mt-1 text-xs text-slate-500">Dipakai bila surat memuat huruf Arab. Tulisan Arab di PDF berupa gambar (tidak bisa diseleksi).</p>
           </Kolom>
           <Kolom label="Kop atas nama">
-            <select className="inp" value={u.kopJenis} onChange={(e) => set({ kopJenis: e.target.value })}>{KOP.filter(([v]) => v !== 'panitia' || u.tipe === 'kegiatan').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select className="inp" value={u.kopJenis} onChange={(e) => set({ kopJenis: e.target.value, atasId: '', atasNama: '' })}>{KOP.filter(([v]) => v !== 'panitia' || u.tipe === 'kegiatan').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </Kolom>
-          {u.kopJenis === 'lembaga' && (
-            <Kolom label="Lembaga / unit"><select className="inp" value={u.atasNama} onChange={(e) => set({ atasNama: e.target.value })}><option value="">— pilih —</option>{lembaga.map((l) => <option key={l.id} value={l.namaLembaga}>{l.namaLembaga}</option>)}</select></Kolom>
+          {(u.kopJenis === 'lembaga' || u.kopJenis === 'unit') && (
+            <Kolom label={u.kopJenis === 'unit' ? 'Unit (sub unit)' : 'Lembaga'}>
+              {/* Disimpan lewat ID (tahan ganti nama); undangan lama yang hanya punya nama tetap terpilih lewat pencocokan nama */}
+              <select className="inp" value={cariLembaga(u, lembaga)?.id || ''} onChange={(e) => { const l = lembaga.find((x) => x.id === e.target.value); set({ atasId: l?.id || '', atasNama: l?.namaLembaga || '' }); }}>
+                <option value="">— pilih —</option>
+                {daftarLembaga.map((l) => <option key={l.id} value={l.id}>{l._anak ? `— ${l.namaLembaga}` : l.namaLembaga}</option>)}
+              </select>
+            </Kolom>
           )}
+          <PilihUkuranHuruf d={u} set={set} kartu={u.format === 'kartu'} />
+          {u.format !== 'kartu' && <PilihMargin d={u} set={set} />}
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={u.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>
         </div>
         {u.format === 'kartu' && <p className="text-xs text-slate-500">Kartu A5 cocok untuk isi singkat. Bila teksnya panjang, pakai bentuk surat resmi.</p>}
