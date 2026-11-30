@@ -36,7 +36,7 @@ export default function PilihMargin({ d, set }) {
       <p className="text-xs text-slate-500">
         {mode === 'anri' ? 'Kiri 3 cm, kanan 2 cm, atas 2 cm, bawah 2,5 cm (Peraturan ANRI No. 5/2021 Pasal 78). Ruang tulis lebih sempit daripada margin lama, jadi surat panjang bisa bertambah satu halaman.'
           : mode === 'manual' ? 'Margin pilihan Anda. Ketentuan: kiri min. 30, kanan min. 20, bawah min. 25 mm.'
-            : 'Margin lama: sama di semua sisi (surat 20 mm, undangan 18 mm). Tidak berlaku untuk kartu A5.'}
+            : 'Margin lama: sama di semua sisi (surat 20 mm, undangan 18 mm). Tidak berlaku untuk kartu.'}
       </p>
       {peringatanMargin(d).map((w) => <p key={w} className="flex items-start gap-2 text-xs text-amber-800"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> {w}</p>)}
     </div>

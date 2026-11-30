@@ -18,9 +18,11 @@ import { hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/surat
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { FONT_ARAB } from '../lib/fontArab';
 import { pdfSurat } from '../lib/pdfdoc';
+import { wordSurat } from '../lib/wordDoc';
 import PdfAksi from './PdfAksi';
 import PilihUkuranHuruf from './PilihUkuranHuruf';
 import PilihMargin from './PilihMargin';
+import PilihKertas from './PilihKertas';
 import { tanya } from '../lib/konfirmasi';
 
 const WARNA = { Draf: 'bg-amber-100 text-amber-800', Final: 'bg-emerald-100 text-emerald-800' };
@@ -192,15 +194,16 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
     try { await hapusSurat({ id: docId, lama: lama || s }); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
 
-  const buatPdf = async () => {
+  const siapkanTandaSurat = async () => {
     const salah = validasiSurat(s);
     if (salah) throw new Error(salah);
     const pilih = { stempel: s.stempelId, stempelDi: s.stempelDi || undefined, m: s.mengetahuiAktif ? s.mengetahui?.asetId : '' };
     s.ttd.slice(0, MAKS_PENANDA).forEach((x, i) => { pilih[`t${i}`] = x.asetId; });
     const r = await siapkanTanda(pilih);
-    const tanda = { ttd: s.ttd.slice(0, MAKS_PENANDA).map((_, i) => r[`t${i}`] || null), mengetahui: r.m || null, stempel: r.stempel || null };
-    return pdfSurat({ profil, s, lembaga, tanda });
+    return { ttd: s.ttd.slice(0, MAKS_PENANDA).map((_, i) => r[`t${i}`] || null), mengetahui: r.m || null, stempel: r.stempel || null };
   };
+  const buatPdf = async () => pdfSurat({ profil, s, lembaga, tanda: await siapkanTandaSurat() });
+  const buatWord = async () => wordSurat({ profil, s, lembaga, tanda: await siapkanTandaSurat() });
 
   const slotStempel = [...s.ttd.slice(0, MAKS_PENANDA).map((x, i) => [String(i), `Penandatangan ${i + 1}${x.jabatan ? ` (${x.jabatan})` : ''}`]), ...(s.mengetahuiAktif ? [['m', 'Mengetahui']] : [])];
   const versi = JSON.stringify(s);
@@ -255,6 +258,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
             <select className="inp" value={s.fontArab || 'amiri'} onChange={(e) => set({ fontArab: e.target.value })}>{FONT_ARAB.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">Dipakai bila surat memuat huruf Arab. Tulisan Arab di PDF berupa gambar (tidak bisa diseleksi).</p>
           </Kolom>
+          <PilihKertas d={s} set={set} />
           <PilihUkuranHuruf d={s} set={set} />
           <PilihMargin d={s} set={set} />
           {s.kopJenis !== 'tanpa' && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={s.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>}
@@ -395,7 +399,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
           <button type="button" className="btn" onClick={() => bukaWA(teks)}><MessageCircle size={14} /> Kirim lewat WhatsApp</button>
           <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
         </div>
-        <PdfAksi buat={buatPdf} teks={teks} versi={versi} label="Buat PDF surat" />
+        <PdfAksi buat={buatPdf} buatWord={buatWord} teks={teks} versi={versi} label="Buat PDF surat" />
         {s.nomorMode === 'otomatis' && !terbit && <p className="text-xs text-slate-500">PDF dari surat yang belum diterbitkan belum memuat nomor. Tekan <b>Terbitkan nomor & simpan</b> dulu bila surat siap dikirim.</p>}
       </section>
     </div>

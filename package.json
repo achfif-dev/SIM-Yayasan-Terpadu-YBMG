@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "docx": "^9.5.0",
     "firebase": "^10.12.2",
     "jspdf": "^3.0.1",
     "lucide-react": "^0.400.0",

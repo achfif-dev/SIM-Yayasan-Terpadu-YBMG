@@ -5,7 +5,7 @@ import { BAGIAN_UKURAN, MODE_UKURAN, OTOMATIS, manualAwal, modeUkuran, peringata
 import { UKURAN_HURUF } from '../lib/surat';
 
 // Pilihan ukuran huruf untuk Surat & Undangan: Otomatis (ketentuan persuratan) / Manual per bagian / Sederhana (Kecil-Sedang-Besar).
-// `d` = dokumen yang sedang disunting, `set(patch)` = pengubahnya, `kartu` = undangan berbentuk kartu A5.
+// `d` = dokumen yang sedang disunting, `set(patch)` = pengubahnya, `kartu` = undangan berbentuk kartu.
 export default function PilihUkuranHuruf({ d, set, kartu = false }) {
   const mode = modeUkuran(d);
   const ganti = (m) => {
@@ -48,7 +48,7 @@ export default function PilihUkuranHuruf({ d, set, kartu = false }) {
         {mode === 'otomatis' && 'Ukuran mengikuti ketentuan persuratan: isi 12 pt (Peraturan ANRI No. 5/2021 Pasal 76), nama kop 14 pt, alamat kop 10 pt, penandatangan 12 pt, tembusan 11 pt. Angka ini ukuran sebenarnya, tidak dikalikan skala font.'}
         {mode === 'manual' && 'Setiap bagian memakai angka pt yang dipilih. Angka ini ukuran sebenarnya, tidak dikalikan skala font.'}
         {mode === 'lama' && 'Mode lama: ukuran isi saja (Kecil 9,5 / Sedang 10,5 / Besar 11,5 pt, disesuaikan skala font). Kop, penandatangan, dan tembusan memakai ukuran tetap. Pilih Otomatis agar sesuai ketentuan.'}
-        {kartu && ' Kartu A5 bukan surat dinas: pada mode Otomatis, kartu tetap memakai ukuran kartu (isi ≤ 10 pt) agar muat satu halaman; pilih Manual untuk mengatur sendiri.'}
+        {kartu && ' Kartu bukan surat dinas: pada mode Otomatis, kartu tetap memakai ukuran kartu (isi ≤ 10 pt) agar muat satu halaman; pilih Manual untuk mengatur sendiri.'}
       </p>
       <p className="text-xs font-medium text-slate-700">Dipakai: {ringkasUkuran(d)}</p>
       {peringatan.map((w) => <p key={w} className="flex items-start gap-2 text-xs text-amber-800"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> {w}</p>)}

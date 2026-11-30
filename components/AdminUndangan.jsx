@@ -16,9 +16,12 @@ import {
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { FONT_ARAB } from '../lib/fontArab';
 import { pdfUndangan } from '../lib/pdfdoc';
+import { wordUndangan } from '../lib/wordDoc';
+import { kertasAwal } from '../lib/kertas';
 import PdfAksi from './PdfAksi';
 import PilihUkuranHuruf from './PilihUkuranHuruf';
 import PilihMargin from './PilihMargin';
+import PilihKertas from './PilihKertas';
 import { tanya } from '../lib/konfirmasi';
 import { urutkanLembaga } from '../lib/lembaga';
 
@@ -98,15 +101,16 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
     } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
 
-  const buatPdf = async () => {
+  const siapkanTandaUndangan = async () => {
     const salah = validasiUndangan(u);
     if (salah) throw new Error(salah);
     const pilih = { stempel: u.stempelId, stempelDi: u.stempelDi || undefined, m: u.mengetahuiAktif ? u.mengetahui?.asetId : '' };
     u.ttd.slice(0, MAKS_PENANDA).forEach((s, i) => { pilih[`t${i}`] = s.asetId; });
     const r = await siapkanTanda(pilih);
-    const tanda = { ttd: u.ttd.slice(0, MAKS_PENANDA).map((_, i) => r[`t${i}`] || null), mengetahui: r.m || null, stempel: r.stempel || null };
-    return pdfUndangan({ profil, u, lembaga, tanda });
+    return { ttd: u.ttd.slice(0, MAKS_PENANDA).map((_, i) => r[`t${i}`] || null), mengetahui: r.m || null, stempel: r.stempel || null };
   };
+  const buatPdf = async () => pdfUndangan({ profil, u, lembaga, tanda: await siapkanTandaUndangan() });
+  const buatWord = async () => wordUndangan({ profil, u, lembaga, tanda: await siapkanTandaUndangan() });
 
   const slotStempel = [...u.ttd.slice(0, MAKS_PENANDA).map((s, i) => [String(i), `Penandatangan ${i + 1}${s.jabatan ? ` (${s.jabatan})` : ''}`]), ...(u.mengetahuiAktif ? [['m', 'Mengetahui']] : [])];
   const versi = JSON.stringify(u);
@@ -149,7 +153,7 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
       <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
         <h3 className="font-bold">2. Tampilan & kop</h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Kolom label="Bentuk"><select className="inp" value={u.format} onChange={(e) => set({ format: e.target.value })}>{FORMAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
+          <Kolom label="Bentuk"><select className="inp" value={u.format} onChange={(e) => set({ format: e.target.value, ukuranKertas: kertasAwal(e.target.value === 'kartu') })}>{FORMAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Kolom>
           <Kolom label="Jenis huruf">
             <select className="inp" value={u.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(u.fontSurat).catatan}</p>
@@ -170,11 +174,12 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
               </select>
             </Kolom>
           )}
+          <PilihKertas d={u} set={set} kartu={u.format === 'kartu'} />
           <PilihUkuranHuruf d={u} set={set} kartu={u.format === 'kartu'} />
           {u.format !== 'kartu' && <PilihMargin d={u} set={set} />}
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={u.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>
         </div>
-        {u.format === 'kartu' && <p className="text-xs text-slate-500">Kartu A5 cocok untuk isi singkat. Bila teksnya panjang, pakai bentuk surat resmi.</p>}
+        {u.format === 'kartu' && <p className="text-xs text-slate-500">Kartu cocok untuk isi singkat. Bila teksnya panjang, pakai bentuk surat resmi.</p>}
       </section>
 
       <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
@@ -287,7 +292,7 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
           <button type="button" className="btn" onClick={() => bukaWA(teks)}><MessageCircle size={14} /> Kirim lewat WhatsApp</button>
           <button type="button" className="btn-light" onClick={async () => setMsg((await salinTeks(teks)) ? 'Teks disalin ✓' : 'Gagal menyalin')}><Copy size={14} /> Salin teks</button>
         </div>
-        <PdfAksi buat={buatPdf} teks={teks} versi={versi} label={penerima.length > 1 ? `Buat PDF (${penerima.length} penerima)` : 'Buat PDF undangan'} />
+        <PdfAksi buat={buatPdf} buatWord={buatWord} teks={teks} versi={versi} label={penerima.length > 1 ? `Buat PDF (${penerima.length} penerima)` : 'Buat PDF undangan'} />
       </section>
     </div>
   );
