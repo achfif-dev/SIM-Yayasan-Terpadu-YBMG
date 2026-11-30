@@ -1,0 +1,35 @@
+name: CI
+
+# Aktif setelah package-lock.json ada di repo (npm ci mewajibkannya).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - name: Build (env palsu; halaman memakai lazy init Firebase)
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-dummy
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: example.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-dummy
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "0"
+          NEXT_PUBLIC_FIREBASE_APP_ID: ci-dummy
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+      - name: npm audit (produksi, gagal bila ada High/Critical)
+        run: npm audit --omit=dev --audit-level=high

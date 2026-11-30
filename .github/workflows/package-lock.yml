@@ -1,0 +1,108 @@
+name: Generate package-lock.json
+
+# Dijalankan manual: GitHub → tab Actions → "Generate package-lock.json" → Run workflow.
+# Membuat package-lock.json dari package.json (tanpa memasang paket / tanpa menjalankan skrip install),
+# menyimpan laporan `npm audit` di ringkasan job, lalu menyimpan lockfile ke repo.
+on:
+  workflow_dispatch:
+    inputs:
+      cara:
+        description: "Cara menyimpan lockfile"
+        type: choice
+        default: commit
+        options:
+          - commit          # commit langsung ke branch yang dipilih
+          - pull-request    # buat branch chore/package-lock + Pull Request
+      regenerasi:
+        description: "Buang package-lock.json lama dan buat ulang dari nol (versi terbaru yang cocok dengan package.json)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write        # simpan lockfile
+  pull-requests: write   # hanya dipakai bila cara = pull-request
+
+concurrency:
+  group: package-lock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20   # Next 14 membutuhkan Node >= 18.17; 20 = LTS yang stabil untuk Vercel
+
+      - name: Buang lockfile lama (opsional)
+        if: ${{ inputs.regenerasi }}
+        run: rm -f package-lock.json
+
+      - name: Buat package-lock.json
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Validasi lockfile (npm ci harus bisa memasangnya)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ls --depth=0
+
+      - name: Tes unit
+        run: npm test
+
+      - name: Laporan npm audit (tidak menggagalkan job)
+        continue-on-error: true
+        run: |
+          {
+            echo "## npm audit (semua dependensi)"
+            echo '```'
+            npm audit --audit-level=low || true
+            echo '```'
+            echo "## npm audit (hanya produksi)"
+            echo '```'
+            npm audit --omit=dev --audit-level=low || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah lockfile sebagai artifact (cadangan)
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock
+          path: package-lock.json
+          if-no-files-found: error
+
+      - name: Cek perubahan
+        id: ubah
+        run: |
+          if [ -n "$(git status --porcelain package-lock.json)" ]; then echo "ada=true" >> "$GITHUB_OUTPUT"; else echo "ada=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Commit langsung
+        if: ${{ steps.ubah.outputs.ada == 'true' && inputs.cara == 'commit' }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore: tambah/perbarui package-lock.json"
+          git push
+
+      - name: Buat Pull Request
+        if: ${{ steps.ubah.outputs.ada == 'true' && inputs.cara == 'pull-request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B chore/package-lock
+          git add package-lock.json
+          git commit -m "chore: tambah/perbarui package-lock.json"
+          git push --force origin chore/package-lock
+          gh pr create --base "${{ github.ref_name }}" --head chore/package-lock \
+            --title "chore: package-lock.json" \
+            --body "Dibuat otomatis oleh workflow *Generate package-lock.json*. Laporan npm audit ada di ringkasan run Actions." \
+            || gh pr edit chore/package-lock --title "chore: package-lock.json"
+
+      - name: Tidak ada perubahan
+        if: ${{ steps.ubah.outputs.ada == 'false' }}
+        run: echo "package-lock.json sudah sesuai package.json. Tidak ada yang di-commit." >> "$GITHUB_STEP_SUMMARY"
