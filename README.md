@@ -191,14 +191,15 @@ Beranda masih client-side (belum SSR/ISR); pembatasan pemulihan cadangan hanya d
 - Tambah/ubah/hapus undangan kini tercatat di `audit_log` dalam satu `writeBatch`, dan daftar undangan dibaca bertahap (40 per halaman, tombol "Muat undangan lebih lama") untuk menghemat kuota baca.
 - `Kertas.kop` dibuat sinkron sehingga pemanggilan dari fungsi sinkron (`suratSatu`) tidak lagi bergantung pada kebetulan.
 
-## Jenis huruf Surat & Undangan (30 November 2026)
+## Jenis huruf Surat & Undangan + font Arab (30 November 2026)
 
-Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (di samping Ukuran huruf): Arial/Helvetica (bawaan), Times New Roman, Calibri, Cambria, Verdana, Courier New.
+Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (Arial/Helvetica, Times New Roman, Calibri, Cambria, Verdana, Courier New) dan **Font tulisan Arab** (Amiri, Scheherazade New, Noto Naskh Arabic, Lateef, Noto Kufi Arabic).
 
-- Pilihan disimpan di dokumen sebagai `fontSurat`. Dokumen lama (tanpa isian ini) tetap tampil dengan font bawaan, jadi PDF lama tidak berubah.
-- Font Microsoft asli berlisensi dan tidak boleh disertakan. Yang dipakai adalah font bebas dengan **lebar huruf yang sama persis**: Liberation Serif (Times New Roman), Carlito (Calibri), Caladea (Cambria), Liberation Mono (Courier New). Verdana memakai DejaVu Sans yang **mirip, tidak identik**. Lisensi: `public/fonts/LICENSE-FONTS.txt`.
-- Berkas ada di `public/fonts/` (20 berkas, ±20 KB each, hanya huruf Latin). Font ditanam ke dalam PDF, sehingga tampilannya sama di semua HP/aplikasi PDF. Bila ada berkas yang tidak terunggah, PDF **gagal dengan pesan jelas** (tidak diam-diam memakai font lain).
-- Ukuran "Sedang/Kecil/Besar" dikalikan skala per font (`skala` di `lib/fontSurat.js`) agar tampak sama besar; Times pada ukuran sama tampak lebih kecil dari Arial. Ubah angkanya di sana bila terasa kurang pas.
-- Kop surat ikut memakai font yang dipilih. Notulen, LPJ, laporan kas, dan ucapan terima kasih belum diubah (tetap Helvetica).
-- Menambah font baru: letakkan 4 berkas `nama-regular|bold|italic|bolditalic.ttf` di `public/fonts/`, tambahkan satu baris di `FONT_SURAT`. Font variabel (satu berkas banyak ketebalan) tidak didukung jsPDF.
-- Teks tetap dibersihkan ke huruf Latin oleh `bersih()` di `lib/pdfdoc.js`, jadi tulisan Arab di PDF Surat/Undangan masih dibuang, apa pun font yang dipilih.
+- **Default dokumen baru: Times New Roman + Amiri.** Dokumen lama tanpa isian `fontSurat` tetap Arial supaya surat yang sudah terbit tidak berubah bila dicetak ulang. Disimpan sebagai `fontSurat` dan `fontArab`.
+- Font Microsoft asli berlisensi dan tidak disertakan. Dipakai font bebas dengan lebar huruf yang sama persis: Liberation Serif (Times New Roman), Carlito (Calibri), Caladea (Cambria), Liberation Mono (Courier New). Verdana memakai DejaVu Sans yang **mirip, tidak identik**. Lisensi: `public/fonts/LICENSE-FONTS.txt`.
+- Font Latin (`*.ttf`, ±20 KB) ditanam ke PDF. Bila berkas gagal dimuat, PDF berhenti dengan pesan jelas (tidak diam-diam memakai font lain).
+- **Teks Arab di PDF** berupa **gambar** yang digambar canvas browser (`lib/arab.js`), karena jsPDF tidak bisa menyambung huruf Arab. Huruf menyambung dan harakat tepat, tetapi teks Arab di PDF **tidak bisa diseleksi/dicari**. Teks Latin tetap teks asli. Tulisan Arab dan Latin boleh bercampur dalam satu baris; baris Arab murni rata kanan.
+- Font Arab (`public/fonts/arab-*.woff2`) hanya diunduh bila dokumen memuat huruf Arab. Ukuran huruf Arab dikali `skala` per font (`lib/fontArab.js`) agar seimbang dengan huruf Latin.
+- **Tampilan aplikasi:** semua teks Arab di aplikasi memakai Amiri (`app/globals.css`, memakai `unicode-range` sehingga huruf Latin tidak terpengaruh dan berkas hanya diunduh bila ada huruf Arab di halaman).
+- Belum didukung: tulisan Arab pada nama/jabatan penandatangan (kolom tanda tangan) dan pada notulen, LPJ, laporan kas, ucapan terima kasih (tetap Helvetica, huruf Arab dibuang).
+- Menambah font Latin: letakkan `nama-regular|bold|italic|bolditalic.ttf` di `public/fonts/`, tambah satu baris di `FONT_SURAT` (`lib/fontSurat.js`). Font variabel tidak didukung jsPDF.

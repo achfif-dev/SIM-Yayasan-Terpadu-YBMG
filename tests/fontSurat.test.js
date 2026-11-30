@@ -27,9 +27,11 @@ describe('katalog font', () => {
     expect(ukuranFont(10.5, 'times')).toBe(11.6);
     expect(ukuranFont(10.5, 'verdana')).toBe(10);
   });
-  it('dokumen baru memakai font bawaan', () => {
-    expect(suratBaru().fontSurat).toBe('bawaan');
-    expect(undanganBaru().fontSurat).toBe('bawaan');
+  it('dokumen baru memakai Times New Roman dan Amiri', () => {
+    expect(suratBaru().fontSurat).toBe('times');
+    expect(suratBaru().fontArab).toBe('amiri');
+    expect(undanganBaru().fontSurat).toBe('times');
+    expect(undanganBaru().fontArab).toBe('amiri');
   });
 });
 

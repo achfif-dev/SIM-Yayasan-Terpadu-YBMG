@@ -16,6 +16,7 @@ import {
 } from '../lib/surat';
 import { hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/suratDb';
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
+import { FONT_ARAB } from '../lib/fontArab';
 import { pdfSurat } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 
@@ -246,6 +247,10 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
           <Kolom label="Jenis huruf">
             <select className="inp" value={s.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(s.fontSurat).catatan}</p>
+          </Kolom>
+          <Kolom label="Font tulisan Arab">
+            <select className="inp" value={s.fontArab || 'amiri'} onChange={(e) => set({ fontArab: e.target.value })}>{FONT_ARAB.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
+            <p className="mt-1 text-xs text-slate-500">Dipakai bila surat memuat huruf Arab. Tulisan Arab di PDF berupa gambar (tidak bisa diseleksi).</p>
           </Kolom>
           {s.kopJenis !== 'tanpa' && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={s.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>}
         </div>

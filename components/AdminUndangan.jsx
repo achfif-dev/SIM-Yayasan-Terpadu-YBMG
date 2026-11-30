@@ -14,6 +14,7 @@ import {
   ringkasUndangan, teksUndangan, terapkanTemplate, undanganBaru, validasiUndangan,
 } from '../lib/undangan';
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
+import { FONT_ARAB } from '../lib/fontArab';
 import { pdfUndangan } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 
@@ -146,6 +147,10 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
           <Kolom label="Jenis huruf">
             <select className="inp" value={u.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(u.fontSurat).catatan}</p>
+          </Kolom>
+          <Kolom label="Font tulisan Arab">
+            <select className="inp" value={u.fontArab || 'amiri'} onChange={(e) => set({ fontArab: e.target.value })}>{FONT_ARAB.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
+            <p className="mt-1 text-xs text-slate-500">Dipakai bila surat memuat huruf Arab. Tulisan Arab di PDF berupa gambar (tidak bisa diseleksi).</p>
           </Kolom>
           <Kolom label="Kop atas nama">
             <select className="inp" value={u.kopJenis} onChange={(e) => set({ kopJenis: e.target.value })}>{KOP.filter(([v]) => v !== 'panitia' || u.tipe === 'kegiatan').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
