@@ -107,7 +107,8 @@ export default function PdfPembaca({ url, judul = '', unduhUrl = '', onClose }) 
     (async () => {
       try {
         const lib = await muatPdfJs();
-        doc = await lib.getDocument({ url }).promise;
+        // isEvalSupported:false menutup CVE-2024-4367 (eksekusi JS lewat font PDF berbahaya) pada pdf.js 3.x yang dipakai di sini
+        doc = await lib.getDocument({ url, isEvalSupported: false }).promise;
         if (batal) { doc.destroy(); return; }
         const p1 = await doc.getPage(1);
         const v = p1.getViewport({ scale: 1 });
