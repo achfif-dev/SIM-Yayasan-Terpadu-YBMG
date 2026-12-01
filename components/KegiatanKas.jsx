@@ -47,7 +47,7 @@ export default function KegiatanKas({ k, kas, h, onReload }) {
       : { tipe: 'keluar', tanggal: f.tanggal, kategori: f.kategori, uraian: String(f.uraian).trim(), qty: num(f.qty), satuan: String(f.satuan || '').trim(), harga: num(f.harga), jumlah, seksi: f.seksi || '', bukti: f.bukti || '', keterangan: String(f.keterangan || '').trim() };
     data.kegiatanId = k.id;
     try {
-      const me = getAuthInstance().currentUser?.email || '';
+      const me = getAuthInstance().currentUser?.uid || ''; // kas kegiatan bisa publik: UID, bukan email
       if (f.bukti) pend.current.delete(f.bukti);
       if (editId) {
         const lama = kas.find((x) => x.id === editId);

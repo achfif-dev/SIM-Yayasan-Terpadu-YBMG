@@ -9,7 +9,8 @@ import {
 import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
-import { cekAdmin, isOwnerEmail } from '../../lib/admin';
+import { cekAdmin, isOwnerEmail, peranAdmin } from '../../lib/admin';
+import { bolehTab } from '../../lib/peran';
 import AdminAkses from '../../components/AdminAkses';
 import AdminCadangan from '../../components/AdminCadangan';
 import AdminStatistik from '../../components/AdminStatistik';
@@ -28,10 +29,10 @@ import LaporanKas from '../../components/LaporanKas';
 import { DEFAULT_TAMPILAN, TAMPILAN_GROUPS, applyTheme, mergeTampilan } from '../../lib/tampilan';
 import { clearCache } from '../../lib/hemat';
 import BagikanPengumuman from '../../components/BagikanPengumuman';
-import { simpanRingkasan } from '../../lib/ringkasan';
+import { bandingkanRingkasan, simpanRingkasan } from '../../lib/ringkasan';
 import { isCloudinaryOn } from '../../lib/cdn';
 import { BIDANG, DANA, normBidang, normDana } from '../../lib/bidang';
-import { emailSaya, isiLog, refLog } from '../../lib/audit';
+import { isiLog, pilihLogHapus, refLog, refLogId, uidSaya } from '../../lib/audit';
 import { JENIS_SUB, USAHA_DI, blokirHapus, idLembaga, opsiLembaga, siapkanLembaga, susunLembaga, urutkanLembaga, validasiKas, validasiLembaga } from '../../lib/lembaga';
 import { FREKUENSI, HARI_NAMA, BULAN_NAMA, BULAN_HIJRI, berikutnya, pengecualianTeks, polaTeks, toStr, validasiRutin } from '../../lib/rutin';
 
@@ -302,20 +303,34 @@ function FormFields({ fields, form, setForm, onFieldChange }) {
   );
 }
 
+// Ringkasan isi profil untuk jejak audit (tanpa logo/deskripsi panjang)
+const profilLog = (o) => Object.fromEntries(['namaYayasan', 'statusHukum', 'tagline', 'alamat', 'telepon', 'email', 'rekeningDonasi'].map((k) => [k, o?.[k] ? String(o[k]).slice(0, 300) : null]));
+
 function ProfileTab() {
   const [form, setForm] = useState(initOf(PROFILE_FIELDS));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const awal = useRef({});
+  // Rekening donasi tampil publik dan menentukan ke mana uang donasi mengalir: hanya pemilik yang boleh mengubahnya (juga ditegakkan firestore.rules)
+  const pemilik = isOwnerEmail(getAuthInstance().currentUser?.email);
+  const fields = pemilik ? PROFILE_FIELDS : PROFILE_FIELDS.filter((f) => f.name !== 'rekeningDonasi');
 
   useEffect(() => {
-    getDoc(doc(getDb(), 'settings', 'profile')).then((s) => { if (s.exists()) setForm((p) => ({ ...p, ...s.data() })); }).catch(() => {});
+    getDoc(doc(getDb(), 'settings', 'profile')).then((s) => { if (s.exists()) { awal.current = s.data(); setForm((p) => ({ ...p, ...s.data() })); } }).catch(() => {});
   }, []);
 
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await setDoc(doc(getDb(), 'settings', 'profile'), form, { merge: true });
+      const payload = { ...form };
+      if (!pemilik) delete payload.rekeningDonasi;
+      const db = getDb();
+      const b = writeBatch(db);
+      b.set(doc(db, 'settings', 'profile'), payload, { merge: true });
+      b.set(refLog(), isiLog({ koleksi: 'settings', aksi: 'ubah', docId: 'profile', sebelum: profilLog(awal.current), sesudah: profilLog({ ...awal.current, ...payload }), sumber: 'profil' }));
+      await b.commit();
+      awal.current = { ...awal.current, ...payload };
       clearCache();
       setMsg('Tersimpan ✓');
     } catch (err) { setMsg('Gagal: ' + err.message); }
@@ -324,7 +339,8 @@ function ProfileTab() {
 
   return (
     <form onSubmit={save} className="space-y-5 rounded-2xl bg-white p-6 shadow-sm">
-      <FormFields fields={PROFILE_FIELDS} form={form} setForm={setForm} />
+      {!pemilik && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Rekening donasi hanya dapat diubah oleh pemilik. Perubahan identitas lain dicatat di Riwayat.</p>}
+      <FormFields fields={fields} form={form} setForm={setForm} />
       <div className="flex items-center gap-3">
         <button className="btn" disabled={busy}>{busy && <Loader2 size={14} className="animate-spin" />} Simpan Perubahan</button>
         <span className="text-sm text-slate-500">{msg}</span>
@@ -477,7 +493,7 @@ function GaleriMassal({ onDone }) {
     if (antre.some((i) => !TGL_OK.test(i.tanggal))) { setMsg('Tanggal setiap foto wajib diisi.'); return; }
     setBusy(true);
     setMsg('');
-    const me = getAuthInstance().currentUser?.email || '';
+    const me = getAuthInstance().currentUser?.uid || ''; // galeri publik: UID, bukan email
     let ok = 0;
     let gagal = 0;
     let next = 0;
@@ -593,7 +609,7 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
   useEffect(() => () => discardPending(), []); // tinggalkan tab = batalkan unggahan yang belum disimpan
 
   // Jejak audit (hanya bila audit=true): jejak tambah/ubah/hapus, tidak bisa diubah (lihat firestore.rules)
-  const me = () => emailSaya();
+  const me = () => uidSaya(); // stempel pada dokumen publik = UID; email lengkap hanya di audit_log.oleh (khusus admin)
   const pick = (o) => (o ? Object.fromEntries(fields.map((f) => [f.name, o[f.name] ?? null])) : null);
   // Bila audit aktif, perubahan data dan jejaknya ditulis dalam SATU writeBatch (atomik): tidak ada perubahan tanpa jejak.
   const logDoc = (aksi, docId, sebelum, sesudah) => isiLog({ koleksi: col, aksi, docId, sebelum: pick(sebelum), sesudah: pick(sesudah) });
@@ -638,12 +654,13 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
         const ref = doc(db, col, editId);
         if (audit) {
           const b = writeBatch(db);
-          b.update(ref, { ...data, ...stamp });
-          b.set(refLog(), logDoc('ubah', editId, old, data));
+          const lr = refLog();
+          b.update(ref, { ...data, logId: lr.id, ...stamp }); // logId: firestore.rules memeriksa jejak ini (getAfter) untuk transactions
+          b.set(lr, logDoc('ubah', editId, old, data));
           await b.commit();
         } else await updateDoc(ref, { ...data, ...stamp });
-        // hapus file bukti lama yang sudah diganti/dihapus
-        for (const f of fields.filter((x) => x.type === 'bukti')) {
+        // hapus file bukti lama yang sudah diganti/dihapus (tidak untuk data beraudit: bukti lama tetap jadi arsip yang ditunjuk jejak audit)
+        for (const f of audit ? [] : fields.filter((x) => x.type === 'bukti')) {
           if (old?.[f.name] && old[f.name] !== data[f.name]) await deleteBukti(old[f.name]);
         }
       } else {
@@ -651,8 +668,9 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
         const isi = { ...data, createdAt: serverTimestamp(), createdBy: me(), ...stamp };
         if (audit) {
           const b = writeBatch(db);
-          b.set(ref, isi);
-          b.set(refLog(), logDoc('tambah', ref.id, null, data));
+          const lr = refLog();
+          b.set(ref, { ...isi, logId: lr.id });
+          b.set(lr, logDoc('tambah', ref.id, null, data));
           await b.commit();
         } else await setDoc(ref, isi);
       }
@@ -672,12 +690,14 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
     try {
       const old = items.find((x) => x.id === id);
       if (audit) {
+        const idLog = await pilihLogHapus(id); // ID log yang dikenali firestore.rules
         const b = writeBatch(getDb());
         b.delete(doc(getDb(), col, id));
-        b.set(refLog(), logDoc('hapus', id, old, null));
+        b.set(refLogId(idLog), logDoc('hapus', id, old, null));
         await b.commit();
       } else await deleteDoc(doc(getDb(), col, id));
-      for (const f of fields.filter((x) => x.type === 'bukti')) await deleteBukti(old?.[f.name]);
+      // Bukti transaksi beraudit TIDAK dihapus: jejak audit masih menunjuknya sebagai barang bukti
+      for (const f of audit ? [] : fields.filter((x) => x.type === 'bukti')) await deleteBukti(old?.[f.name]);
       clearCache();
       const list = await load();
       if (list && onSavedRef.current) await onSavedRef.current(list);
@@ -772,10 +792,22 @@ function KasTab() {
   const [statusHukum, setStatusHukum] = useState('');
   const [inst, setInst] = useState([]); // lembaga & sub unit: untuk validasi penanda dan rincian laporan
   // Perbarui dokumen ringkasan yang dibaca beranda (1 baca, bukan seluruh transaksi)
-  const sync = async (list) => {
+  const sync = async (list, catat = false) => {
     setSyncMsg('Memperbarui ringkasan beranda…');
-    try { await simpanRingkasan(list); clearCache(); setSyncMsg('Ringkasan beranda diperbarui ✓'); }
+    try { await simpanRingkasan(list, { catat }); clearCache(); setSyncMsg('Ringkasan beranda diperbarui ✓'); }
     catch (err) { setSyncMsg('Gagal memperbarui ringkasan beranda: ' + err.message); }
+  };
+  // Bandingkan angka yang tampil di beranda dengan hitung ulang dari seluruh transaksi (mendeteksi selisih / pengubahan manual)
+  const verifikasi = async () => {
+    setSyncMsg('Memeriksa ringkasan…');
+    try {
+      const s = await getDoc(doc(getDb(), 'settings', 'ringkasanKas'));
+      if (!s.exists()) { setSyncMsg('Ringkasan belum dibangun: klik “Bangun ulang ringkasan”.'); return; }
+      const sel = bandingkanRingkasan(s.data(), trx);
+      setSyncMsg(sel.length
+        ? `⚠ Ringkasan beranda TIDAK cocok dengan transaksi (${sel.length} selisih; contoh ${sel[0].bidang} ${sel[0].jenis}: tercatat ${sel[0].tercatat}, seharusnya ${sel[0].seharusnya}). Klik “Bangun ulang ringkasan”.`
+        : '✓ Ringkasan beranda cocok dengan seluruh transaksi.');
+    } catch (err) { setSyncMsg('Gagal memeriksa: ' + err.message); }
   };
   useEffect(() => {
     getDoc(doc(getDb(), 'settings', 'profile')).then((s) => { if (s.exists()) { if (s.data().namaYayasan) setNama(s.data().namaYayasan); setStatusHukum(s.data().statusHukum || ''); } }).catch(() => {});
@@ -784,7 +816,8 @@ function KasTab() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 text-sm shadow-sm">
-        <button type="button" className="btn-light" disabled={!listed} onClick={() => sync(trx)}>Bangun ulang ringkasan</button>
+        <button type="button" className="btn-light" disabled={!listed} onClick={() => sync(trx, true)}>Bangun ulang ringkasan</button>
+        <button type="button" className="btn-light" disabled={!listed} onClick={verifikasi}>Verifikasi ringkasan</button>
         <span className="text-slate-500">{syncMsg || 'Ringkasan beranda diperbarui otomatis tiap transaksi disimpan/dihapus. Klik tombol ini sekali setelah pembaruan pertama.'}</span>
       </div>
       <CrudTab col="transactions" fields={TRX_FIELDS} sort={byTanggal} numberFields={['jumlah']} onItems={(l) => { setTrx(l); setListed(true); }} onSaved={sync} audit
@@ -798,23 +831,23 @@ function KasTab() {
 }
 
 const TABS = [
-  { id: 'profil', label: 'Identitas', icon: Building2, grup: 'lembaga' },
+  { id: 'profil', label: 'Identitas', icon: Building2, grup: 'lembaga', izin: 'konten' },
   { id: 'statistik', label: 'Pengunjung', icon: BarChart3, grup: 'sistem' },
-  { id: 'tampilan', label: 'Tampilan', icon: Palette, grup: 'lembaga' },
-  { id: 'lembaga', label: 'Lembaga', icon: Landmark, grup: 'lembaga' },
-  { id: 'pengurus', label: 'Pengurus', icon: Users, grup: 'lembaga' },
+  { id: 'tampilan', label: 'Tampilan', icon: Palette, grup: 'lembaga', izin: 'konten' },
+  { id: 'lembaga', label: 'Lembaga', icon: Landmark, grup: 'lembaga', izin: 'konten' },
+  { id: 'pengurus', label: 'Pengurus', icon: Users, grup: 'lembaga', izin: 'konten' },
   { id: 'aset', label: 'Tanda Tangan & Stempel', icon: PenTool, grup: 'lembaga' },
-  { id: 'kas', label: 'Kas', icon: Wallet, grup: 'keuangan' },
+  { id: 'kas', label: 'Kas', icon: Wallet, grup: 'keuangan', izin: 'kas' },
   { id: 'notulen', label: 'Notulen Rapat', icon: FileText, grup: 'konten' },
   { id: 'kepanitiaan', label: 'Kepanitiaan', icon: ClipboardList, grup: 'konten' },
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'surat', label: 'Surat', icon: ScrollText, grup: 'konten' },
-  { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan' },
-  { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten' },
-  { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten' },
-  { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten' },
-  { id: 'rutin', label: 'Rutin', icon: Repeat, grup: 'konten' },
-  { id: 'galeri', label: 'Galeri', icon: ImageIcon, grup: 'konten' },
+  { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan', izin: 'kas' },
+  { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten', izin: 'konten' },
+  { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten', izin: 'konten' },
+  { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten', izin: 'konten' },
+  { id: 'rutin', label: 'Rutin', icon: Repeat, grup: 'konten', izin: 'konten' },
+  { id: 'galeri', label: 'Galeri', icon: ImageIcon, grup: 'konten', izin: 'konten' },
   { id: 'cadangan', label: 'Cadangan', icon: DatabaseBackup, grup: 'sistem' },
   { id: 'admin', label: 'Admin', icon: ShieldCheck, grup: 'sistem', pemilik: true }, // hanya pemilik
 ];
@@ -832,6 +865,7 @@ export default function AdminPage() {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState('profil');
+  const [peran, setPeran] = useState('penuh'); // pemilik | penuh | bendahara | humas (penjaga tampilan; rules yang menegakkan)
   const [menuBuka, setMenuBuka] = useState(false);
   // Lompat antar modul: dari kepanitiaan ke notulen asalnya, dan sebaliknya (string kosong = tidak ada yang dipilih)
   const [fokus, setFokus] = useState({ notulen: '', kegiatan: '' });
@@ -858,6 +892,11 @@ export default function AdminPage() {
       if (batal) return;
       if (!ok) { signOut(getAuthInstance()).finally(() => router.replace('/login')); }
       else {
+        const pr = await peranAdmin(u);
+        if (batal) return;
+        setPeran(pr);
+        // buka tab pertama yang boleh dipakai peran ini
+        setTab((cur) => { const t = TABS.find((x) => x.id === cur); return t && bolehTab(t.izin, pr) ? cur : (TABS.find((x) => bolehTab(x.izin, pr))?.id || cur); });
         try { localStorage.setItem('ybmg_no_stat', '1'); } catch (e) { /* abaikan */ } // browser admin tidak dihitung sebagai pengunjung
         setUser(u); setReady(true);
       }
@@ -901,7 +940,7 @@ export default function AdminPage() {
             </div>
             <div className="flex-1 space-y-4 overflow-y-auto p-3">
               {GRUP.map((g) => {
-                const items = TABS.filter((t) => t.grup === g.id && (!t.pemilik || isOwnerEmail(user?.email)));
+                const items = TABS.filter((t) => t.grup === g.id && (!t.pemilik || isOwnerEmail(user?.email)) && bolehTab(t.izin, peran));
                 if (!items.length) return null;
                 return (
                   <section key={g.id} aria-label={g.label}>

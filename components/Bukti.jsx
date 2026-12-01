@@ -58,6 +58,7 @@ export function BuktiField({ value, onChange, label = 'Upload foto nota', privat
   };
 
   return (
+    <div>
     <div className="flex items-center gap-3">
       {src
         ? <img src={src} alt="" className="h-16 w-16 rounded-lg border object-cover" />
@@ -67,6 +68,8 @@ export function BuktiField({ value, onChange, label = 'Upload foto nota', privat
         <input type="file" accept="image/*" className="hidden" onChange={handle} />
       </label>
       {value && <button type="button" className="btn-light !text-red-600" onClick={() => onChange('')} aria-label="Hapus bukti"><Trash2 size={14} /></button>}
+    </div>
+    {!privat && <p className="mt-1 text-xs text-slate-500">Foto nota dapat dilihat publik di laporan kas. Tutup nomor rekening pribadi, KTP, atau data sensitif sebelum mengunggah.</p>}
     </div>
   );
 }

@@ -17,6 +17,45 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
 
+    // PERAN admin (field `peran` di admins/<email>; kosong = 'penuh' agar admin lama tidak terganggu):
+    //   penuh     → kas & konten      bendahara → kas, donatur, ringkasan kas      humas → identitas & konten situs
+    // Pemilik selalu lolos. Surat, undangan, notulen, kepanitiaan terbuka untuk semua admin.
+    function peranAdmin() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())).data.get('peran', 'penuh');
+    }
+    function isBendahara() { return isOwner() || (isAdmin() && peranAdmin() in ['penuh', 'bendahara']); }
+    function isKonten()    { return isOwner() || (isAdmin() && peranAdmin() in ['penuh', 'humas']); }
+
+    // JEJAK AUDIT WAJIB: logId menunjuk dokumen audit_log yang ditulis di batch/transaksi YANG SAMA (getAfter melihat keadaan
+    // setelah penulisan). Log harus bertanda waktu server (= request.time, jadi bukan log lama yang dipakai ulang), untuk
+    // koleksi & dokumen yang sama, dan atas nama akun yang sedang login. Tanpa itu, perubahan kas lewat console/skrip ditolak.
+    function logBaru(logId, koleksi, docId) {
+      let p = /databases/$(database)/documents/audit_log/$(logId);
+      return existsAfter(p)
+        && getAfter(p).data.waktu == request.time
+        && getAfter(p).data.koleksi == koleksi
+        && getAfter(p).data.docId == docId
+        && getAfter(p).data.oleh == request.auth.token.email.lower();
+    }
+    // Penghapusan tidak membawa data, jadi log memakai ID yang bisa ditebak (lib/logHapus.js): hapus_<id>, hapus2_<id>, hapus3_<id>
+    function logHapus(koleksi, id) {
+      return logBaru('hapus_' + id, koleksi, id) || logBaru('hapus2_' + id, koleksi, id) || logBaru('hapus3_' + id, koleksi, id);
+    }
+
+    // Rekening donasi (settings/profile.rekeningDonasi) tampil publik: hanya PEMILIK yang boleh mengubahnya
+    function rekeningAman(id) {
+      return id != 'profile' || isOwner() || resource == null
+        || request.resource.data.get('rekeningDonasi', '') == resource.data.get('rekeningDonasi', '');
+    }
+
+    // Tanggal statistik harus hari ini (UTC) ±1 hari: mencegah dokumen bertanggal sembarang menyingkirkan data asli dari panel
+    function tglStr(t) {
+      return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month()) + '-' + (t.day() < 10 ? '0' : '') + string(t.day());
+    }
+    function tglWajar(tgl) {
+      return tgl in [tglStr(request.time), tglStr(request.time - duration.value(1, 'd')), tglStr(request.time + duration.value(1, 'd'))];
+    }
+
     // Statistik pengunjung: pengunjung hanya boleh MENAMBAH hitungan harian (maks +1 per tulisan, tanpa data pribadi)
     function statNaik(k) { return (request.resource.data.get(k, 0) - resource.data.get(k, 0)) in [0, 1]; }
     function statAwal(k) { return request.resource.data.get(k, 0) in [0, 1]; }
@@ -65,41 +104,53 @@ service cloud.firestore {
         && d.get('nomorUrut', 0) is int;
     }
 
-    // Koleksi yang tampil di beranda: baca publik, tulis hanya admin
-    match /settings/{id}      { allow read: if true; allow write: if isAdmin(); }
-    match /institutions/{id}  { allow read: if true; allow write: if isAdmin(); }
-    match /board_members/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /announcements/{id} { allow read: if true; allow write: if isAdmin(); }
-    match /events/{id}        { allow read: if true; allow write: if isAdmin(); }
-    match /gallery/{id}       { allow read: if true; allow write: if isAdmin(); }
-    match /amaliyah/{id}      { allow read: if true; allow write: if isAdmin(); }
+    // Koleksi yang tampil di beranda: baca publik, tulis admin berperan konten (humas / penuh) atau pemilik
+    // settings: ringkasanKas (angka kas di beranda) hanya boleh ditulis bendahara; profile.rekeningDonasi hanya pemilik.
+    match /settings/{id} {
+      allow read: if true;
+      allow create, update: if id == 'ringkasanKas' ? isBendahara() : (isKonten() && rekeningAman(id));
+      allow delete: if id != 'ringkasanKas' && id != 'profile' && isKonten();
+    }
+    match /institutions/{id}  { allow read: if true; allow write: if isKonten(); }
+    match /board_members/{id} { allow read: if true; allow write: if isKonten(); }
+    match /announcements/{id} { allow read: if true; allow write: if isKonten(); }
+    match /events/{id}        { allow read: if true; allow write: if isKonten(); }
+    match /gallery/{id}       { allow read: if true; allow write: if isKonten(); }
+    match /amaliyah/{id}      { allow read: if true; allow write: if isKonten(); }
 
     // Daftar admin tambahan: tiap orang hanya boleh membaca dokumennya sendiri (untuk cek akses saat login);
     // melihat seluruh daftar dan menambah/mencabut admin hanya untuk pemilik.
     match /admins/{email} {
       allow get: if request.auth != null && request.auth.token.email.lower() == email;
-      allow list, write: if isOwner();
+      allow list, delete: if isOwner();
+      allow create, update: if isOwner() && request.resource.data.get('peran', 'penuh') in ['penuh', 'bendahara', 'humas'];
     }
 
     // Kegiatan rutin: 1 dokumen = 1 aturan pengulangan. Pengulangan harus salah satu dari daftar di bawah.
     match /routine_events/{id} {
       allow read: if true;
-      allow create, update: if isAdmin()
+      allow create, update: if isKonten()
         && request.resource.data.frekuensi in ['harian', 'mingguan', 'dua_pekan', 'bulanan_tanggal', 'bulanan_pekan', 'tahunan', 'hijriah_bulanan', 'hijriah_tahunan',
           'bulanan_2', 'bulanan_3', 'bulanan_4', 'bulanan_5',
           'hijriah_bulanan_2', 'hijriah_bulanan_3', 'hijriah_bulanan_4', 'hijriah_bulanan_5']
         && request.resource.data.judul is string && request.resource.data.judul.size() > 0
         && request.resource.data.mulai is string;
-      allow delete: if isAdmin();
+      allow delete: if isKonten();
     }
 
+    // Kas yayasan: baca publik (laporan transparansi). Tulis/hapus hanya bendahara DAN wajib disertai jejak audit di batch yang sama
+    // (lib/audit.js, lib/donasiKas.js, AdminCadangan, lib/privasi.js). Terapkan APLIKASI dulu, baru publikasikan rules ini.
     match /transactions/{id} {
       allow read: if true;
-      allow create, update: if isAdmin() && validTrx();
-      allow delete: if isAdmin();
+      allow create, update: if isBendahara() && validTrx()
+        && request.resource.data.get('logId', '') is string
+        && logBaru(request.resource.data.get('logId', ''), 'transactions', id);
+      allow delete: if isBendahara() && logHapus('transactions', id);
     }
 
-    // Bukti nota: boleh dibuka bila tahu ID-nya (get), tetapi daftar seluruh bukti (list) hanya admin
+    // Bukti nota: boleh dibuka bila tahu ID-nya (get), tetapi daftar seluruh bukti (list) hanya admin.
+    // CATATAN: transactions terbaca publik dan memuat `bukti: receipt:<id>`, jadi semua ID nota yang terlampir pada transaksi
+    // praktis publik. Anggap nota = dokumen publik (UI memperingatkan admin saat mengunggah).
     match /receipts/{id} {
       allow get: if true;
       allow list, write: if isAdmin();
@@ -120,7 +171,7 @@ service cloud.firestore {
     // Catatan: aturan tidak bisa membatasi jumlah tulisan per detik, jadi angka ini perkiraan, bukan alat audit.
     match /stats_harian/{tgl} {
       allow read, delete: if isAdmin();
-      allow create: if tgl.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      allow create: if tgl.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && tglWajar(tgl)
         && request.resource.data.keys().hasOnly(['tanggal', 'kunjungan', 'unik', 'hp', 'desktop', 'src_langsung', 'src_google', 'src_facebook', 'src_instagram', 'src_whatsapp', 'src_telegram', 'src_lain'])
         && request.resource.data.tanggal == tgl
         && request.resource.data.kunjungan == 1
@@ -203,10 +254,10 @@ service cloud.firestore {
     }
 
     // Buku donatur (memuat nomor WhatsApp): hanya admin
-    match /donations/{id} { allow read, write: if isAdmin(); }
+    match /donations/{id} { allow read, write: if isBendahara(); }
 
     // Bukti transfer donasi (memuat nomor rekening/nama): hanya admin. Berbeda dengan `receipts` (nota kas, terbuka per-ID).
-    match /bukti_donasi/{id} { allow read, write: if isAdmin(); }
+    match /bukti_donasi/{id} { allow read, write: if isBendahara(); }
 
     // Koleksi lain yang tidak disebut di atas: ditolak (default)
   }

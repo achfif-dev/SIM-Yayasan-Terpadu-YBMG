@@ -165,7 +165,7 @@ export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {}
       const ref = await addDoc(collection(getDb(), 'panitia'), {
         nama: baru.nama.trim(), jenis: baru.jenis, tanggal: baru.tanggal, tanggalSelesai: '', lokasi: baru.lokasi.trim(), status: 'Persiapan',
         publik: false, struktur: strukturBaru(), rab: [], penutup: '', sisaDisposisi: '', mengetahuiNama: '', mengetahuiJabatan: 'Ketua Yayasan',
-        createdAt: serverTimestamp(), createdBy: getAuthInstance().currentUser?.email || '',
+        createdAt: serverTimestamp(), createdBy: getAuthInstance().currentUser?.uid || '', // dokumen bisa publik: UID, bukan email
       });
       await muat();
       setSel(ref.id);

@@ -7,7 +7,8 @@ import { getDb } from '../lib/firebase';
 import { isiLog, refLog } from '../lib/audit';
 import { simpanRingkasan } from '../lib/ringkasan';
 import { clearCache } from '../lib/hemat';
-import { KOLEKSI, buatBerkas, hariSejak, namaBerkas, periksaBerkas, serial, susunOperasi } from '../lib/cadangan';
+import { KOLEKSI, bagiBatch, buatBerkas, hariSejak, namaBerkas, periksaBerkas, serial, susunOperasi } from '../lib/cadangan';
+import { bentukLog } from '../lib/donasiKas';
 
 const KUNCI = 'cadangan_terakhir';
 const BATCH = 400; // batas Firestore 500 operasi per batch
@@ -79,12 +80,29 @@ export default function AdminCadangan({ isOwner = false }) {
     try {
       const db = getDb();
       const ops = susunOperasi(berkas.data, Timestamp.fromMillis);
-      for (let i = 0; i < ops.length; i += BATCH) {
-        setStatus(`Memulihkan… ${i}/${ops.length}`);
+      // Transaksi kas dipulihkan BERSAMA jejak per dokumen (sebelum/sesudah): firestore.rules menolak tulisan transaksi tanpa
+      // jejak di batch yang sama (getAfter), jadi pasangan transaksi+jejak tidak boleh terpisah antar batch (lihat bagiBatch).
+      const lamaTrx = new Map();
+      if (ops.some((o) => o.path[0] === 'transactions')) {
+        const t = await getDocs(collection(db, 'transactions'));
+        t.docs.forEach((x) => lamaTrx.set(x.id, x.data()));
+      }
+      const kelompok = ops.map((o) => {
+        const ref = doc(db, ...o.path);
+        if (o.path[0] !== 'transactions' || o.path.length !== 2) return [{ ref, data: o.data }];
+        const lr = refLog();
+        const lama = lamaTrx.get(o.path[1]);
+        return [
+          { ref, data: { ...o.data, logId: lr.id } },
+          { log: true, ref: lr, data: isiLog({ koleksi: 'transactions', aksi: lama ? 'ubah' : 'tambah', docId: o.path[1], sebelum: lama ? bentukLog(lama) : null, sesudah: bentukLog(o.data), sumber: 'pulihkan' }) },
+        ];
+      });
+      for (const g of bagiBatch(kelompok, BATCH)) {
+        setStatus(`Memulihkan… ${tulis}/${ops.length}`);
         const b = writeBatch(db);
-        ops.slice(i, i + BATCH).forEach((o) => b.set(doc(db, ...o.path), o.data));
+        g.forEach((w) => b.set(w.ref, w.data));
         await b.commit();
-        tulis += Math.min(BATCH, ops.length - i);
+        tulis += g.filter((w) => !w.log).length;
       }
       // jejak audit (tidak bisa diubah): rincian jumlah per koleksi, supaya terlihat apa saja yang ditimpa
       const perKoleksi = {};
@@ -95,7 +113,7 @@ export default function AdminCadangan({ isOwner = false }) {
       if (perKoleksi.transactions || perKoleksi.settings) {
         try {
           const t = await getDocs(collection(db, 'transactions'));
-          await simpanRingkasan(t.docs.map((x) => ({ id: x.id, ...x.data() })));
+          await simpanRingkasan(t.docs.map((x) => ({ id: x.id, ...x.data() })), { catat: true, sumber: 'pulihkan' });
           clearCache();
           infoRingkasan = ' Ringkasan kas beranda sudah dibangun ulang.';
         } catch (e) { infoRingkasan = ' ⚠️ Ringkasan kas gagal dibangun ulang: buka Admin → Kas → Bangun ulang ringkasan.'; }

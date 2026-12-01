@@ -9,7 +9,7 @@ import { JENIS_DONASI, rupiah, teksTerimaKasih, tglHariIni, tglPanjang } from '.
 import { muatProfil } from '../lib/profil';
 import { BIDANG } from '../lib/bidang';
 import { idLembaga, kategoriEfektif, urutkanLembaga, validasiKas } from '../lib/lembaga';
-import { emailSaya, isiLog, refLog } from '../lib/audit';
+import { emailSaya, isiLog, refLog, uidSaya } from '../lib/audit';
 import { catatDonasiUmum, cabutDonasiUmum } from '../lib/donasiKas';
 import { pdfTerimaKasih } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
@@ -129,7 +129,7 @@ export default function AdminDonatur() {
         try {
           await setDoc(doc(getDb(), 'panitia', kg.id, 'kas', `d_${ref.id}`), {
             tipe: 'masuk', tanggal: f.tanggal, jenis: JENIS_KAS[f.jenis] || 'Lain-lain', sumber: f.samar ? 'Hamba Allah' : data.nama, jumlah,
-            keterangan: '', kegiatanId: kg.id, donasiId: ref.id, createdAt: serverTimestamp(), createdBy: me,
+            keterangan: '', kegiatanId: kg.id, donasiId: ref.id, createdAt: serverTimestamp(), createdBy: uidSaya(),
           });
           catatan = `Tersimpan ✓ dan dicatat sebagai pemasukan kas ${kg.nama}`;
         } catch (er) { catatan = `Donasi tersimpan, tetapi gagal dicatat ke kas kegiatan: ${er.message}`; }
