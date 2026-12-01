@@ -23,7 +23,8 @@ const gambar = (url, kotak) => {
 
 export async function generateMetadata({ searchParams }) {
   const dasar = { title: 'Pengumuman' };
-  const id = idAman(searchParams?.id);
+  const sp = (await searchParams) || {}; // Next 16: searchParams adalah Promise
+  const id = idAman(sp.id);
   if (!id) return { ...dasar, robots: { index: false, follow: false } };
   const [a, pr] = await Promise.all([ambil(`announcements/${id}`), ambil('settings/profile')]);
   if (!a) return { ...dasar, robots: { index: false, follow: false } };

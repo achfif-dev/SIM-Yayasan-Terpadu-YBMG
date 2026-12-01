@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { doc, getDoc } from 'firebase/firestore';
 import { ArrowLeft, Loader2, Pin } from 'lucide-react';
 import { getDb } from '../lib/firebase';
@@ -39,7 +40,7 @@ export default function PengumumanPublik() {
         <div>
           <h1 className="text-lg font-bold">Pengumuman tidak tersedia</h1>
           <p className="mt-1 text-sm text-slate-500">Tautan salah, atau pengumuman ini sudah dihapus.</p>
-          <a href="/#berita" className="btn mt-4">Lihat berita &amp; kegiatan</a>
+          <Link href="/#berita" className="btn mt-4">Lihat berita &amp; kegiatan</Link>
         </div>
       </div>
     );
@@ -48,7 +49,7 @@ export default function PengumumanPublik() {
   const opsi = { namaYayasan: profil.namaYayasan, statusHukum: profil.statusHukum };
   return (
     <main className="mx-auto min-h-screen max-w-2xl px-4 py-8">
-      <a href="/#berita" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15} /> Berita &amp; Kegiatan</a>
+      <Link href="/#berita" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15} /> Berita &amp; Kegiatan</Link>
       <article className="mt-4 overflow-hidden rounded-card border bg-white">
         {a.gambarUrl && <img src={optimizeUrl(a.gambarUrl, 1200)} alt="" className="max-h-96 w-full object-cover" />}
         <div className="p-6">

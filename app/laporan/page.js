@@ -19,7 +19,8 @@ const gambar = (url) => {
 
 export async function generateMetadata({ searchParams }) {
   const dasar = { title: 'Laporan Kegiatan', robots: { index: false, follow: false } };
-  const id = String(searchParams?.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+  const sp = (await searchParams) || {}; // Next 16: searchParams adalah Promise
+  const id = String(sp.id || '').replace(/[^A-Za-z0-9_-]/g, '');
   if (!id) return dasar;
   const [kg, pr] = await Promise.all([ambil(`panitia/${id}`), ambil('settings/profile')]);
   if (!kg) return dasar; // belum dibagikan (ditolak aturan) atau tidak ada
