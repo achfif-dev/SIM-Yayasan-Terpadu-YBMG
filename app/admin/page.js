@@ -28,6 +28,10 @@ import BagikanFoto from '../../components/BagikanFoto';
 import LaporanKas from '../../components/LaporanKas';
 import { DEFAULT_TAMPILAN, TAMPILAN_GROUPS, applyTheme, mergeTampilan } from '../../lib/tampilan';
 import { clearCache } from '../../lib/hemat';
+import DrafBanner from '../../components/DrafBanner';
+import { tanya } from '../../lib/konfirmasi';
+import { aturLingkup, bacaDraf, bacaTabAwal, hapusDraf, hapusSemuaDraf, sidik, simpanDraf, simpanTab } from '../../lib/draf';
+import { useDraf, useDrafAwal } from '../../lib/useDraf';
 import BagikanPengumuman from '../../components/BagikanPengumuman';
 import { bandingkanRingkasan, simpanRingkasan } from '../../lib/ringkasan';
 import { isCloudinaryOn } from '../../lib/cdn';
@@ -306,8 +310,15 @@ function FormFields({ fields, form, setForm, onFieldChange }) {
 // Ringkasan isi profil untuk jejak audit (tanpa logo/deskripsi panjang)
 const profilLog = (o) => Object.fromEntries(['namaYayasan', 'statusHukum', 'tagline', 'alamat', 'telepon', 'email', 'rekeningDonasi'].map((k) => [k, o?.[k] ? String(o[k]).slice(0, 300) : null]));
 
+// Ambil hanya field yang ada di formulir (urut sesuai daftar field): dasar perbandingan "isian berubah?" dan isi draf.
+// Field dokumen lain (mis. Timestamp) sengaja tidak ikut agar tidak rusak saat melewati JSON.
+const ambilForm = (fields, o) => Object.fromEntries(fields.map((f) => [f.name, o?.[f.name] ?? initOf([f])[f.name]]));
+
 function ProfileTab() {
-  const [form, setForm] = useState(initOf(PROFILE_FIELDS));
+  const draf = useDrafAwal('profil'); // draf dari sesi ini (mis. sebelum refresh); null bila tidak ada
+  const [form, setForm] = useState(() => ({ ...initOf(PROFILE_FIELDS), ...(draf?.form || {}) }));
+  const [dasar, setDasar] = useState(null); // keadaan tersimpan di server; null = belum selesai dimuat
+  const [dipulihkan, setDipulihkan] = useState(!!draf);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const awal = useRef({});
@@ -316,8 +327,15 @@ function ProfileTab() {
   const fields = pemilik ? PROFILE_FIELDS : PROFILE_FIELDS.filter((f) => f.name !== 'rekeningDonasi');
 
   useEffect(() => {
-    getDoc(doc(getDb(), 'settings', 'profile')).then((s) => { if (s.exists()) { awal.current = s.data(); setForm((p) => ({ ...p, ...s.data() })); } }).catch(() => {});
-  }, []);
+    getDoc(doc(getDb(), 'settings', 'profile')).then((s) => {
+      if (s.exists()) { awal.current = s.data(); if (!draf) setForm((p) => ({ ...p, ...s.data() })); } // draf menang atas data server
+      setDasar(ambilForm(PROFILE_FIELDS, s.exists() ? s.data() : {}));
+    }).catch(() => {});
+  }, [draf]);
+
+  const kotor = dasar !== null && sidik(ambilForm(PROFILE_FIELDS, form)) !== sidik(dasar);
+  useDraf('profil', { form: ambilForm(PROFILE_FIELDS, form) }, kotor, dasar !== null);
+  const buangDraf = () => { setForm({ ...initOf(PROFILE_FIELDS), ...dasar }); setDipulihkan(false); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -331,6 +349,8 @@ function ProfileTab() {
       b.set(refLog(), isiLog({ koleksi: 'settings', aksi: 'ubah', docId: 'profile', sebelum: profilLog(awal.current), sesudah: profilLog({ ...awal.current, ...payload }), sumber: 'profil' }));
       await b.commit();
       awal.current = { ...awal.current, ...payload };
+      setDasar(ambilForm(PROFILE_FIELDS, awal.current)); // awal.current masih memuat rekening dari server bila bukan pemilik
+      setDipulihkan(false);
       clearCache();
       setMsg('Tersimpan ✓');
     } catch (err) { setMsg('Gagal: ' + err.message); }
@@ -339,6 +359,7 @@ function ProfileTab() {
 
   return (
     <form onSubmit={save} className="space-y-5 rounded-2xl bg-white p-6 shadow-sm">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
       {!pemilik && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Rekening donasi hanya dapat diubah oleh pemilik. Perubahan identitas lain dicatat di Riwayat.</p>}
       <FormFields fields={fields} form={form} setForm={setForm} />
       <div className="flex items-center gap-3">
@@ -350,17 +371,28 @@ function ProfileTab() {
 }
 
 function TampilanTab() {
-  const [form, setForm] = useState(DEFAULT_TAMPILAN);
+  const draf = useDrafAwal('tampilan');
+  const [form, setForm] = useState(() => (draf?.form ? mergeTampilan(draf.form) : DEFAULT_TAMPILAN));
+  const [dasar, setDasar] = useState(DEFAULT_TAMPILAN); // keadaan tersimpan di server
+  const [dipulihkan, setDipulihkan] = useState(!!draf);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
     getDoc(doc(getDb(), 'settings', 'tampilan'))
-      .then((s) => { if (s.exists()) setForm(mergeTampilan(s.data())); })
+      .then((s) => {
+        const server = s.exists() ? mergeTampilan(s.data()) : DEFAULT_TAMPILAN;
+        setDasar(server);
+        if (!draf) setForm(server); // draf menang atas data server
+      })
       .catch(() => {})
       .finally(() => setLoaded(true));
-  }, []);
+  }, [draf]);
+
+  const kotor = loaded && sidik(form) !== sidik(dasar);
+  useDraf('tampilan', { form }, kotor, loaded);
+  const buangDraf = () => { setForm(dasar); setDipulihkan(false); };
 
   // Pratinjau langsung: warna/font berubah saat diedit (cache baru ditulis setelah Simpan)
   useEffect(() => { if (loaded) applyTheme(form, { cache: false }); }, [form, loaded]);
@@ -371,14 +403,16 @@ function TampilanTab() {
     try {
       await setDoc(doc(getDb(), 'settings', 'tampilan'), form, { merge: true });
       applyTheme(form);
+      setDasar(form);
+      setDipulihkan(false);
       clearCache();
       setMsg('Tersimpan ✓ — buka beranda untuk melihat hasilnya');
     } catch (err) { setMsg('Gagal: ' + err.message); }
     setBusy(false);
   };
 
-  const reset = () => {
-    if (!confirm('Kembalikan semua pengaturan tampilan ke bawaan? (Foto latar ikut dihapus dari form; klik Simpan untuk menerapkan.)')) return;
+  const reset = async () => {
+    if (!(await tanya('Kembalikan semua pengaturan tampilan ke bawaan? (Foto latar ikut dihapus dari form; klik Simpan untuk menerapkan.)', { ya: 'Kembalikan' }))) return;
     setForm(DEFAULT_TAMPILAN);
   };
 
@@ -386,6 +420,7 @@ function TampilanTab() {
 
   return (
     <form onSubmit={save} className="space-y-6">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
       <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">
         Warna dan font langsung berubah di halaman ini sebagai pratinjau. Tekan <b>Simpan Tampilan</b> agar berlaku di beranda.
         Pengunjung melihat perubahan paling lambat 10 menit kemudian (cache).
@@ -584,11 +619,19 @@ function GaleriTab() {
 }
 
 function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, onSaved, audit = false, validate, susun, siapkan, cegahHapus }) {
+  // Draf: isian form + data yang sedang diedit bertahan saat refresh (kunci per koleksi).
+  const kunciDraf = `crud:${col}`;
+  const draf = useDrafAwal(kunciDraf);
   const [items, setItems] = useState([]);
-  const [form, setForm] = useState(initOf(fields));
-  const [editId, setEditId] = useState(null);
+  const [form, setForm] = useState(() => ({ ...initOf(fields), ...(draf?.form || {}) }));
+  const [editId, setEditId] = useState(draf?.editId ?? null);
+  const [dipulihkan, setDipulihkan] = useState(!!draf);
+  const dasarRef = useRef(draf?.dasar ?? initOf(fields)); // isian "bersih" (form kosong / data yang baru dibuka untuk diedit)
+  const cekEditRef = useRef(draf?.editId || null); // id yang dipulihkan: pastikan datanya masih ada setelah daftar termuat
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const sidikForm = (o) => sidik(fields.map((f) => o?.[f.name] ?? null));
+  const kotor = sidikForm(form) !== sidikForm(dasarRef.current);
   const onItemsRef = useRef(onItems);
   onItemsRef.current = onItems;
   const onSavedRef = useRef(onSaved);
@@ -606,7 +649,18 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
     pendingRef.current.clear();
     list.forEach((v) => { deleteBukti(v); });
   };
-  useEffect(() => () => discardPending(), []); // tinggalkan tab = batalkan unggahan yang belum disimpan
+  useDraf(kunciDraf, { form, editId, dasar: dasarRef.current }, kotor);
+  // Tinggalkan tab = batalkan unggahan bukti yang belum disimpan. Efek ini SENGAJA dideklarasikan sesudah useDraf:
+  // saat dilepas, penyimpanan terakhir draf berjalan dulu, baru bukti yang dibuang dicabut dari draf (agar draf tidak menunjuk bukti yang sudah terhapus).
+  useEffect(() => () => {
+    const dibuang = [...pendingRef.current];
+    discardPending();
+    if (!dibuang.length) return;
+    const d = bacaDraf(kunciDraf);
+    if (!d?.form) return;
+    fields.filter((f) => f.type === 'bukti' && dibuang.includes(d.form[f.name])).forEach((f) => { d.form[f.name] = ''; });
+    simpanDraf(kunciDraf, d);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Jejak audit (hanya bila audit=true): jejak tambah/ubah/hapus, tidak bisa diubah (lihat firestore.rules)
   const me = () => uidSaya(); // stempel pada dokumen publik = UID; email lengkap hanya di audit_log.oleh (khusus admin)
@@ -621,13 +675,22 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
       const list = susun ? susun(mentah) : mentah.sort(sort);
       setItems(list);
       onItemsRef.current?.(list);
+      if (cekEditRef.current) {
+        const id = cekEditRef.current;
+        cekEditRef.current = null;
+        if (!list.some((x) => x.id === id)) { // data yang sedang diedit sebelum refresh ternyata sudah dihapus
+          setEditId(null);
+          dasarRef.current = initOf(fields);
+          setMsg('Data yang sedang diedit sudah tidak ada. Isian dipertahankan sebagai data baru.');
+        }
+      }
       return list;
     } catch (err) { setMsg('Gagal memuat: ' + err.message); return null; }
   }, [col, sort, susun]);
 
   useEffect(() => { load(); }, [load]);
 
-  const reset = () => { setForm(initOf(fields)); setEditId(null); };
+  const reset = () => { const k = initOf(fields); dasarRef.current = k; setForm(k); setEditId(null); setDipulihkan(false); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -686,7 +749,7 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
   const remove = async (id) => {
     const blok = cegahHapus?.(items.find((x) => x.id === id) || {}, items);
     if (blok) { setMsg(blok); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (!confirm('Hapus data ini?')) return;
+    if (!(await tanya('Hapus data ini?', { ya: 'Hapus' }))) return;
     try {
       const old = items.find((x) => x.id === id);
       if (audit) {
@@ -710,7 +773,10 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
     discardPending();
     setEditId(it.id);
     // `norm` mengubah nilai lama (mis. kategori "Masjid") menjadi nilai sekarang saat form dibuka
-    setForm({ ...initOf(fields), ...Object.fromEntries(fields.map((f) => { const v = it[f.name] ?? initOf(fields)[f.name]; return [f.name, f.norm ? f.norm(v) : v]; })) });
+    const isi = { ...initOf(fields), ...Object.fromEntries(fields.map((f) => { const v = it[f.name] ?? initOf(fields)[f.name]; return [f.name, f.norm ? f.norm(v) : v]; })) };
+    dasarRef.current = isi;
+    setDipulihkan(false);
+    setForm(isi);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -718,6 +784,7 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
     <div className="space-y-6">
       <form onSubmit={save} className="space-y-5 rounded-2xl bg-white p-6 shadow-sm">
         <h3 className="font-bold">{editId ? 'Edit Data' : 'Tambah Data'}</h3>
+        <DrafBanner tampil={dipulihkan && kotor} onBuang={cancel} />
         <FormFields fields={fields} form={form} setForm={setForm} onFieldChange={trackBukti} />
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn" disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} {editId ? 'Update' : 'Tambah'}</button>
@@ -860,11 +927,16 @@ const GRUP = [
   { id: 'sistem', label: 'Sistem' },
 ];
 
+const TAB_ID = TABS.map((t) => t.id);
+// Tab boleh dibuka bila peran mengizinkan dan (untuk tab khusus pemilik) akunnya pemilik. Hanya penjaga tampilan; rules yang menegakkan.
+const tabBoleh = (t, peran, email) => !!t && (!t.pemilik || isOwnerEmail(email)) && bolehTab(t.izin, peran);
+
 export default function AdminPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
-  const [tab, setTab] = useState('profil');
+  // Tab terakhir (dari #hash URL atau sessionStorage) dipulihkan saat refresh; default Identitas. Belum tampil sebelum login tervalidasi.
+  const [tab, setTab] = useState(() => bacaTabAwal(TAB_ID) || 'profil');
   const [peran, setPeran] = useState('penuh'); // pemilik | penuh | bendahara | humas (penjaga tampilan; rules yang menegakkan)
   const [menuBuka, setMenuBuka] = useState(false);
   // Lompat antar modul: dari kepanitiaan ke notulen asalnya, dan sebaliknya (string kosong = tidak ada yang dipilih)
@@ -879,6 +951,9 @@ export default function AdminPage() {
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = lama; };
   }, [menuBuka]);
+
+  // Simpan tab aktif (hash URL + sessionStorage) setelah login tervalidasi, supaya refresh membuka tab yang sama
+  useEffect(() => { if (ready) simpanTab(tab); }, [tab, ready]);
 
   const pilihTab = (id) => { setFokus({ notulen: '', kegiatan: '' }); setTab(id); setMenuBuka(false); window.scrollTo({ top: 0 }); };
   const bukaNotulen = (id) => { setFokus({ notulen: id, kegiatan: '' }); setTab('notulen'); setMenuBuka(false); window.scrollTo({ top: 0 }); };
@@ -895,8 +970,9 @@ export default function AdminPage() {
         const pr = await peranAdmin(u);
         if (batal) return;
         setPeran(pr);
-        // buka tab pertama yang boleh dipakai peran ini
-        setTab((cur) => { const t = TABS.find((x) => x.id === cur); return t && bolehTab(t.izin, pr) ? cur : (TABS.find((x) => bolehTab(x.izin, pr))?.id || cur); });
+        aturLingkup(u.uid); // draf isian terikat ke akun ini; harus diatur sebelum komponen form dipasang
+        // pertahankan tab terakhir bila peran ini boleh membukanya; bila tidak, buka tab pertama yang boleh
+        setTab((cur) => (tabBoleh(TABS.find((x) => x.id === cur), pr, u.email) ? cur : (TABS.find((x) => tabBoleh(x, pr, u.email))?.id || cur)));
         try { localStorage.setItem('ybmg_no_stat', '1'); } catch (e) { /* abaikan */ } // browser admin tidak dihitung sebagai pengunjung
         setUser(u); setReady(true);
       }
@@ -924,7 +1000,7 @@ export default function AdminPage() {
           <div className="flex shrink-0 items-center gap-2">
             <span className="hidden text-xs text-slate-500 sm:block">{user?.email}</span>
             <Link href="/" className="btn-light" aria-label="Beranda"><Home size={14} /></Link>
-            <button className="btn-light" aria-label="Keluar" onClick={async () => { await signOut(getAuthInstance()); router.replace('/login'); }}><LogOut size={14} /> <span className="hidden sm:inline">Keluar</span></button>
+            <button className="btn-light" aria-label="Keluar" onClick={async () => { hapusSemuaDraf(); await signOut(getAuthInstance()); router.replace('/login'); }}><LogOut size={14} /> <span className="hidden sm:inline">Keluar</span></button>
           </div>
         </div>
       </header>

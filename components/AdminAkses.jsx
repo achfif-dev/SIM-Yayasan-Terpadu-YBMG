@@ -8,6 +8,8 @@ import { ownerEmails } from '../lib/admin';
 import { isiLog, refLog } from '../lib/audit';
 import { PERAN, labelPeran, normPeran } from '../lib/peran';
 import { bersihkanEmailPublik } from '../lib/privasi';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
+import { tanya } from '../lib/konfirmasi';
 
 const EMAIL_RE = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/;
 const waktu = (t) => (t?.seconds ? new Date(t.seconds * 1000).toLocaleDateString('id-ID') : '');
@@ -16,9 +18,12 @@ const waktu = (t) => (t?.seconds ? new Date(t.seconds * 1000).toLocaleDateString
 // Peran (`peran`): penuh | bendahara | humas. Penegakan ada di firestore.rules (isBendahara / isKonten); kosong = penuh.
 export default function AdminAkses() {
   const [rows, setRows] = useState(null);
-  const [email, setEmail] = useState('');
-  const [catatan, setCatatan] = useState('');
-  const [peran, setPeran] = useState('penuh');
+  // Isian form tambah admin bertahan saat refresh (draf)
+  const draf = useDrafAwal('akses');
+  const [email, setEmail] = useState(draf?.email || '');
+  const [catatan, setCatatan] = useState(draf?.catatan || '');
+  const [peran, setPeran] = useState(draf?.peran || 'penuh');
+  useDraf('akses', { email, catatan, peran }, !!(email || catatan || peran !== 'penuh'));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [privBusy, setPrivBusy] = useState(false);
@@ -62,7 +67,7 @@ export default function AdminAkses() {
   };
 
   const hapus = async (id) => {
-    if (!window.confirm(`Cabut akses admin untuk ${id}?`)) return;
+    if (!(await tanya(`Cabut akses admin untuk ${id}?`, { ya: 'Cabut' }))) return;
     try {
       const b = writeBatch(getDb());
       b.delete(doc(getDb(), 'admins', id));
@@ -73,7 +78,7 @@ export default function AdminAkses() {
   };
 
   const bersihkan = async () => {
-    if (!window.confirm('Hapus email admin dari data publik lama (transaksi, berita, kegiatan, galeri, lembaga, pengurus, kegiatan rutin, kepanitiaan)?\n\nOperasi ini membaca semua dokumen tersebut (memakai kuota baca Firestore) dan hanya perlu dilakukan sekali.')) return;
+    if (!(await tanya('Hapus email admin dari data publik lama (transaksi, berita, kegiatan, galeri, lembaga, pengurus, kegiatan rutin, kepanitiaan)?\n\nOperasi ini membaca semua dokumen tersebut (memakai kuota baca Firestore) dan hanya perlu dilakukan sekali.', { ya: 'Lanjut' }))) return;
     setPrivBusy(true); setPrivMsg('Memproses…');
     try {
       const n = await bersihkanEmailPublik();

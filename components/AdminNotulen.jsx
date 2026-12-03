@@ -18,6 +18,10 @@ import { terapkanKeputusan } from '../lib/notulenKegiatan';
 import { pdfNotulen } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 import PilihTanda from './PilihTanda';
+import DrafBanner from './DrafBanner';
+import { tanya } from '../lib/konfirmasi';
+import { hapusDraf, simpanDraf } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 const WARNA = { Draf: 'bg-amber-100 text-amber-800', Final: 'bg-emerald-100 text-emerald-800' };
 const SEKSI_UMUM = [...new Set(strukturBaru().map((r) => r.seksi))];
@@ -156,16 +160,26 @@ function KartuKeputusan({ no, k, n, kegiatan, docId, busyId, onUbah, onGanti, on
 const tanpaMeta = (d = {}) => { const { id: _id, createdAt, createdBy, updatedAt, updatedBy, ...sisa } = d; return sisa; }; // eslint-disable-line no-unused-vars
 
 // ---------- Editor ----------
-function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegiatanBerubah, onBukaKepanitiaan }) {
-  const [n, setN] = useState(() => lengkapiNotulen(tanpaMeta(awal)));
+const KUNCI_BUKA = 'notulen:buka'; // notulen mana yang sedang dibuka (agar refresh kembali ke editor, bukan ke daftar)
+const KUNCI_BARU = 'notulen:baru';
+
+function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegiatanBerubah, onBukaKepanitiaan, onId }) {
+  // Draf isian editor bertahan saat refresh. Kunci per dokumen; notulen baru memakai 'baru' sampai pertama kali disimpan.
+  const draf = useDrafAwal(`notulen:${id || 'baru'}`);
+  const awalN = useRef(null); // keadaan tersimpan di server, dihitung sekali per pemasangan
+  if (awalN.current === null) awalN.current = lengkapiNotulen(tanpaMeta(awal));
+  const [n, setN] = useState(() => (draf?.n ? lengkapiNotulen({ ...awalN.current, ...draf.n }) : awalN.current));
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.n);
   const [docId, setDocId] = useState(id);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [msg, setMsg] = useState('');
   const [pilihTanda, setPilihTanda] = useState({});
-  const tersimpan = useRef(JSON.stringify(lengkapiNotulen(tanpaMeta(awal))));
+  const tersimpan = useRef(JSON.stringify(awalN.current)); // draf yang dipulihkan berbeda dari ini → otomatis tampil "Belum disimpan"
   const set = (patch) => setN((p) => ({ ...p, ...patch }));
   const kotor = JSON.stringify(n) !== tersimpan.current;
+  const { buang } = useDraf(`notulen:${docId || 'baru'}`, { n }, kotor);
+  const buangDraf = () => { setN(awalN.current); setDipulihkan(false); };
 
   const namaOrang = useMemo(() => [...new Set([...n.peserta.map((p) => String(p.nama || '').trim()), ...pengurus.map((p) => p.nama)].filter(Boolean))], [n.peserta, pengurus]);
 
@@ -194,9 +208,12 @@ function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegia
       else {
         const ref = await addDoc(collection(getDb(), 'notulen'), { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me });
         nid = ref.id;
+        hapusDraf(KUNCI_BARU); // dokumen sudah punya ID: draf 'baru' tidak boleh muncul lagi pada "Notulen baru"
+        onId?.(nid);
         setDocId(nid);
       }
       tersimpan.current = JSON.stringify(n);
+      setDipulihkan(false);
       setMsg('Tersimpan ✓');
       await onSaved();
       setBusy(false);
@@ -214,13 +231,13 @@ function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegia
     const ada = kegiatan.find((x) => x.id === (k.mode === 'ubah' ? k.targetId : idKegiatanNotulen(docId || '-', k.id)));
     const r = rencanaPenerapan({ notulen: n, keputusan: k, kegiatanAda: ada || null, notulenId: docId || '' });
     const ganti = r.ringkas.struktur.diganti.map((x) => `• ${x.jabatan}: ${x.dari} → ${x.ke}`);
-    const tanya = [
+    const pesan = [
       k.mode === 'ubah' ? `Ubah susunan kepanitiaan “${k.targetNama || ada?.nama || ''}”?` : (ada ? `Gabungkan ke kepanitiaan “${r.data.nama || ada.nama}” yang sudah ada?` : `Buat kepanitiaan baru “${r.data.nama}”?`),
       ringkasTeks(r.ringkas),
       ...(ganti.length ? ['', 'Jabatan yang diganti:', ...ganti] : []),
       '', 'Notulen disimpan dulu. Nama yang sudah terisi tidak dikosongkan.',
     ].join('\n');
-    if (!confirm(tanya)) return;
+    if (!(await tanya(pesan, { ya: 'Terapkan' }))) return;
     setBusyId(k.id);
     setMsg('');
     const nid = await simpan();
@@ -244,12 +261,13 @@ function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegia
 
   const hapus = async () => {
     if (!docId) return;
-    if (!confirm('Hapus notulen ini? Kepanitiaan yang sudah dibuat dari notulen ini TIDAK ikut terhapus. Tidak bisa dibatalkan.')) return;
+    if (!(await tanya('Hapus notulen ini? Kepanitiaan yang sudah dibuat dari notulen ini TIDAK ikut terhapus. Tidak bisa dibatalkan.', { ya: 'Hapus' }))) return;
     try {
       const b = writeBatch(getDb());
       b.delete(doc(getDb(), 'notulen', docId));
       b.set(refLog(), isiLog({ koleksi: 'notulen', aksi: 'hapus', docId, sebelum: { judul: n.judul, tanggal: n.tanggal, status: n.status }, sumber: 'notulen' }));
       await b.commit();
+      buang();
       await onSaved();
       onBack();
     } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
@@ -261,12 +279,13 @@ function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegia
 
   return (
     <div className="space-y-5">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
       <datalist id="notulen-nama">{namaOrang.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="notulen-seksi">{SEKSI_UMUM.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="notulen-kategori">{KATEGORI_KELUAR.map((x) => <option key={x} value={x} />)}</datalist>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-light" onClick={() => { if (!kotor || confirm('Ada perubahan yang belum disimpan. Tetap keluar?')) onBack(); }}><ArrowLeft size={14} /> Daftar notulen</button>
+        <button type="button" className="btn-light" onClick={async () => { if (!kotor || await tanya('Ada perubahan yang belum disimpan. Tetap keluar?', { ya: 'Keluar' })) { buang(); onBack(); } }}><ArrowLeft size={14} /> Daftar notulen</button>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA[n.status] || WARNA.Draf}`}>{n.status}</span>
         {kotor && <span className="text-xs text-amber-700">Belum disimpan</span>}
         {docId && <button type="button" className="btn-light ml-auto !text-red-600" onClick={hapus}><Trash2 size={14} /> Hapus</button>}
@@ -334,7 +353,7 @@ function Editor({ awal, id, profil, kegiatan, pengurus, onBack, onSaved, onKegia
             <KartuKeputusan key={k.id} no={i + 1} k={k} n={n} kegiatan={kegiatan} docId={docId} busyId={busyId}
               onUbah={(patch) => set({ keputusan: n.keputusan.map((x) => (x.id === k.id ? { ...x, ...patch } : x)) })}
               onGanti={(baru) => set({ keputusan: n.keputusan.map((x) => (x.id === k.id ? baru : x)) })}
-              onHapus={() => { if (!k.diterapkan || confirm('Keputusan ini sudah diterapkan. Menghapusnya TIDAK menghapus kepanitiaan yang sudah dibuat. Lanjut?')) hapusItem('keputusan', k.id); }}
+              onHapus={async () => { if (!k.diterapkan || await tanya('Keputusan ini sudah diterapkan. Menghapusnya TIDAK menghapus kepanitiaan yang sudah dibuat. Lanjut?', { ya: 'Lanjut' })) hapusItem('keputusan', k.id); }}
               onTerapkan={() => terapkan(k)} onBukaKepanitiaan={onBukaKepanitiaan} />
           ))}
         </div>
@@ -399,10 +418,14 @@ export default function AdminNotulen({ awalId = '', onBukaKepanitiaan = () => {}
   const [kegiatan, setKegiatan] = useState([]);
   const [pengurus, setPengurus] = useState([]);
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
-  const [sel, setSel] = useState(awalId || null); // id | 'baru' | null
+  // Notulen yang sedang dibuka dipulihkan saat refresh. Lompatan dari Kepanitiaan (awalId) tetap diutamakan.
+  const marker = useDrafAwal(KUNCI_BUKA);
+  const [sel, setSelState] = useState(awalId || marker?.sel || null); // id | 'baru' | null
+  const setSel = (v) => { setSelState(v); if (v) simpanDraf(KUNCI_BUKA, { sel: v }); else hapusDraf(KUNCI_BUKA); };
   const [err, setErr] = useState('');
   const [cari, setCari] = useState('');
   const [status, setStatus] = useState('Semua');
+  useEffect(() => { if (awalId) simpanDraf(KUNCI_BUKA, { sel: awalId }); }, [awalId]); // lompat dari Kepanitiaan: refresh tetap di notulen ini
 
   const muat = useCallback(async () => {
     try {
@@ -442,7 +465,7 @@ export default function AdminNotulen({ awalId = '', onBukaKepanitiaan = () => {}
     }
     return (
       <Editor key={sel} awal={ada || {}} id={ada ? ada.id : ''} profil={profil} kegiatan={kegiatan} pengurus={pengurus}
-        onBack={() => setSel(null)} onSaved={muat} onKegiatanBerubah={muatKegiatan} onBukaKepanitiaan={onBukaKepanitiaan} />
+        onBack={() => setSel(null)} onSaved={muat} onKegiatanBerubah={muatKegiatan} onBukaKepanitiaan={onBukaKepanitiaan} onId={(nid) => simpanDraf(KUNCI_BUKA, { sel: nid })} />
     );
   }
 

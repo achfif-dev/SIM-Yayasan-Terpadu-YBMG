@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Copy, Link2, Loader2, MessageCircle, Save } from 'lucide-react';
 import { getDb } from '../lib/firebase';
@@ -11,21 +11,30 @@ import { pdfLPJ } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 import PilihTanda from './PilihTanda';
 import { siapkanTanda } from '../lib/aset';
+import DrafBanner from './DrafBanner';
+import { sidik } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 const AMBIL = (k) => ({ penutup: k.penutup || '', sisaDisposisi: k.sisaDisposisi || '', mengetahuiNama: k.mengetahuiNama || '', mengetahuiJabatan: k.mengetahuiJabatan || 'Ketua Yayasan', publik: !!k.publik });
 
 export default function KegiatanLaporan({ k, h, profil, onSaved }) {
-  const [p, setP] = useState(AMBIL(k));
+  // Isian laporan bertahan saat refresh (draf, per kegiatan)
+  const draf = useDrafAwal(`kepanitiaan:laporan:${k.id}`);
+  const [p, setP] = useState(() => (draf?.p ? { ...AMBIL(k), ...draf.p } : AMBIL(k)));
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.p);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pilihTanda, setPilihTanda] = useState({});
-  useEffect(() => { setP(AMBIL(k)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idAwal = useRef(k.id); // reset ke data server hanya bila kegiatan berganti (bukan saat pemasangan pertama, agar draf tidak tertimpa)
+  useEffect(() => { if (idAwal.current === k.id) return; idAwal.current = k.id; setP(AMBIL(k)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kotor = sidik(p) !== sidik(AMBIL(k));
+  useDraf(`kepanitiaan:laporan:${k.id}`, { p }, kotor);
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
 
   const simpan = async () => {
     setBusy(true);
     setMsg('');
-    try { await updateDoc(doc(getDb(), 'panitia', k.id), p); setMsg('Tersimpan ✓'); await onSaved?.(); } catch (e) { setMsg(`Gagal: ${e.message}`); }
+    try { await updateDoc(doc(getDb(), 'panitia', k.id), p); setDipulihkan(false); setMsg('Tersimpan ✓'); await onSaved?.(); } catch (e) { setMsg(`Gagal: ${e.message}`); }
     setBusy(false);
   };
 
@@ -37,6 +46,7 @@ export default function KegiatanLaporan({ k, h, profil, onSaved }) {
 
   return (
     <div className="space-y-5">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={() => { setP(AMBIL(k)); setDipulihkan(false); }} />
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="min-w-0 rounded-xl bg-white p-3 shadow-sm"><p className="text-xs text-slate-500">Pemasukan</p><p className="break-words text-sm font-bold text-emerald-700 sm:text-base">{rupiah(h.masuk)}</p></div>
         <div className="min-w-0 rounded-xl bg-white p-3 shadow-sm"><p className="text-xs text-slate-500">Pengeluaran</p><p className="break-words text-sm font-bold text-red-600 sm:text-base">{rupiah(h.keluar)}</p></div>

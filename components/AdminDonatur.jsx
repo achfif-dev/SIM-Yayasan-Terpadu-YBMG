@@ -17,6 +17,12 @@ import PilihTanda from './PilihTanda';
 import { siapkanTanda } from '../lib/aset';
 import { BuktiField, BuktiModal } from './Bukti';
 import { deleteBukti, uploadBukti } from '../lib/upload';
+import { tanya } from '../lib/konfirmasi';
+import DrafBanner from './DrafBanner';
+import { bacaDraf, simpanDraf } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
+
+const KUNCI_DRAF = 'donatur';
 
 // catatKas/bidang/unitId/tampilNama hanya berlaku untuk sumbangan UMUM (tanpa kegiatan); bidang sengaja kosong = admin wajib memilih.
 const KOSONG = () => ({ nama: '', hp: '', jenis: 'Infaq', jumlah: '', tanggal: tglHariIni(), kegiatanId: '', samar: true, pesan: '', catatKas: true, bidang: '', unitId: '', tampilNama: false, bukti: '' });
@@ -55,14 +61,33 @@ function Ucapan({ d, profil, ttd, onKirim }) {
 }
 
 export default function AdminDonatur() {
-  const [f, setF] = useState(KOSONG());
+  // Formulir donasi bertahan saat refresh (draf). Kolom bawaan (tanggal, kas, dll.) tidak dihitung sebagai "isian".
+  const draf = useDrafAwal(KUNCI_DRAF);
+  const [f, setF] = useState(() => ({ ...KOSONG(), ...(draf?.f || {}) }));
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.f);
+  const kotor = !!(f.nama || f.hp || f.jumlah || f.pesan || f.bukti);
   const [list, setList] = useState(null);
   const [kegiatan, setKegiatan] = useState([]);
   const [pengurus, setPengurus] = useState([]);
   const [inst, setInst] = useState([]);
   const [lihat, setLihat] = useState(null); // bukti yang sedang dibuka
   const pend = useRef(new Set()); // bukti terunggah yang belum disimpan → dibersihkan bila batal / pindah tab
-  useEffect(() => () => { pend.current.forEach((v) => deleteBukti(v)); }, []);
+  useDraf(KUNCI_DRAF, { f }, kotor);
+  // Pindah tab = batalkan unggahan bukti yang belum disimpan. Efek ini SENGAJA sesudah useDraf: penyimpanan terakhir draf jalan dulu,
+  // baru bukti yang dibuang dicabut dari draf (agar draf tidak menunjuk bukti yang sudah terhapus).
+  useEffect(() => () => {
+    const dibuang = [...pend.current];
+    dibuang.forEach((v) => deleteBukti(v));
+    const d = dibuang.length ? bacaDraf(KUNCI_DRAF) : null;
+    if (d?.f && dibuang.includes(d.f.bukti)) simpanDraf(KUNCI_DRAF, { ...d, f: { ...d.f, bukti: '' } });
+  }, []);
+  // "Buang draf": bukti yang ikut terpulihkan belum menempel pada donasi mana pun, jadi ikut dihapus
+  const buangDraf = () => {
+    if (f.bukti) deleteBukti(f.bukti);
+    pend.current.clear();
+    setF({ ...KOSONG(), kegiatanId: f.kegiatanId, tanggal: f.tanggal, catatKas: f.catatKas, bidang: f.bidang, unitId: f.unitId });
+    setDipulihkan(false);
+  };
   const ubahBukti = (v) => {
     if (f.bukti && pend.current.has(f.bukti)) { pend.current.delete(f.bukti); deleteBukti(f.bukti); }
     if (v) pend.current.add(v);
@@ -147,6 +172,7 @@ export default function AdminDonatur() {
       setMsg(catatan);
       setAktif({ id: ref.id, ...data, ...kasInfo, tanggal: f.tanggal });
       setF({ ...KOSONG(), kegiatanId: f.kegiatanId, tanggal: f.tanggal, catatKas: f.catatKas, bidang: f.bidang, unitId: f.unitId });
+      setDipulihkan(false);
       await muat();
     } catch (er) { setMsg(`Gagal: ${er.message}`); }
     setBusy(false);
@@ -158,7 +184,7 @@ export default function AdminDonatur() {
   // Donasi umum lama (dicatat sebelum fitur ini) → catat ke kas. Peringatan dobel: admin mungkin sudah mengetiknya di tab Kas.
   const catatKeKas = async (d) => {
     if (!BIDANG.includes(f.bidang)) { setMsg('Pilih dulu “Kas bidang” pada formulir di atas, lalu klik lagi.'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (!confirm(`Catat ${d.nama} (${rupiah(d.jumlah)}) sebagai pemasukan Kas ${f.bidang}?\n\nPastikan sumbangan ini BELUM pernah diketik manual di tab Kas, agar saldo tidak terhitung dua kali.`)) return;
+    if (!(await tanya(`Catat ${d.nama} (${rupiah(d.jumlah)}) sebagai pemasukan Kas ${f.bidang}?\n\nPastikan sumbangan ini BELUM pernah diketik manual di tab Kas, agar saldo tidak terhitung dua kali.`, { ya: 'Catat' }))) return;
     try {
       const r = await catatDonasiUmum({ donasiId: d.id, nama: d.nama, jenis: d.jenis, jumlah: d.jumlah, tanggal: d.tanggal, bidang: f.bidang, unitId: f.unitId, lembagaId: idLembaga(f.unitId, inst), tampilNama: false });
       setMsg(r.sudahAda ? `Donasi ini ternyata sudah tercatat di kas; hanya disambungkan kembali ✓` : `Dicatat ke Kas ${f.bidang} ✓`);
@@ -184,7 +210,7 @@ export default function AdminDonatur() {
     }
   };
   const hapus = async (d) => {
-    if (!confirm(`Hapus catatan donasi ${d.nama}?${d.kegiatanId ? ' Pemasukan di kas kegiatan terkait ikut dihapus.' : ''}${d.kasId ? ` Pemasukan di Kas ${d.bidang || 'yayasan'} terkait ikut dihapus.` : ''}`)) return;
+    if (!(await tanya(`Hapus catatan donasi ${d.nama}?${d.kegiatanId ? ' Pemasukan di kas kegiatan terkait ikut dihapus.' : ''}${d.kasId ? ` Pemasukan di Kas ${d.bidang || 'yayasan'} terkait ikut dihapus.` : ''}`, { ya: 'Hapus' }))) return;
     try {
       if (d.kasId) {
         // kas yayasan + ringkasan + jejak audit + donasi itu sendiri: satu batch atomik
@@ -208,6 +234,7 @@ export default function AdminDonatur() {
       <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">Catat sumbangan infaq / shodaqoh, lalu langsung buat <b>ucapan terima kasih</b> (teks WhatsApp atau PDF). Bila dipilih untuk sebuah kegiatan, sumbangan otomatis masuk ke kas kegiatan itu. Untuk sumbangan <b>umum yayasan</b>, sumbangan otomatis masuk ke <b>Kas</b> bidang yang dipilih (tidak perlu mengetik lagi di tab Kas) dan ringkasan beranda ikut diperbarui. Nomor WhatsApp donatur hanya tersimpan di sini (tidak tampil di laporan publik).</p>
 
       <form onSubmit={simpan} className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+        <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
         <h3 className="font-bold">Sumbangan baru</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label className="mb-1 block text-sm font-medium">Nama donatur</label><input className="inp" value={f.nama} onChange={(e) => set({ nama: e.target.value })} /></div>

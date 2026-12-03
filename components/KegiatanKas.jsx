@@ -7,20 +7,39 @@ import { getAuthInstance, getDb } from '../lib/firebase';
 import { deleteBukti } from '../lib/upload';
 import { JENIS_MASUK, KATEGORI_KELUAR, kelompokSeksi, num, rupiah, tglHariIni, tglPanjang } from '../lib/kegiatan';
 import { BuktiField, BuktiModal } from './Bukti';
+import DrafBanner from './DrafBanner';
+import { tanya } from '../lib/konfirmasi';
+import { bacaDraf, sidik, simpanDraf } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 const awal = (tipe) => (tipe === 'masuk'
   ? { tipe, tanggal: tglHariIni(), jenis: 'Infaq', sumber: '', jumlah: '', keterangan: '' }
   : { tipe, tanggal: tglHariIni(), kategori: 'Konsumsi', uraian: '', qty: 1, satuan: '', harga: '', jumlah: '', seksi: '', bukti: '', keterangan: '' });
 
 export default function KegiatanKas({ k, kas, h, onReload }) {
-  const [f, setF] = useState(awal('keluar'));
-  const [editId, setEditId] = useState(null);
+  // Formulir catatan kas bertahan saat refresh (draf, per kegiatan). Catatan yang sedang diedit tapi sudah dihapus → dijadikan catatan baru.
+  const kunciDraf = `kepanitiaan:kas:${k.id}`;
+  const draf = useDrafAwal(kunciDraf);
+  const editAda = !draf?.editId || kas.some((x) => x.id === draf.editId);
+  const [f, setF] = useState(() => (draf?.f ? { ...awal(draf.f.tipe || 'keluar'), ...draf.f } : awal('keluar')));
+  const [editId, setEditId] = useState(editAda ? draf?.editId ?? null : null);
+  const dasarRef = useRef(editAda && draf?.dasar ? draf.dasar : awal(draf?.f?.tipe || 'keluar')); // isian "bersih": form kosong / catatan yang baru dibuka
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.f);
+  const kotor = sidik(f) !== sidik(dasarRef.current);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [saring, setSaring] = useState('semua');
   const [lihat, setLihat] = useState(null);
   const pend = useRef(new Set());
-  useEffect(() => () => { pend.current.forEach((v) => deleteBukti(v)); }, []);
+  useDraf(kunciDraf, { f, editId, dasar: dasarRef.current }, kotor);
+  // Pindah tab = batalkan unggahan bukti yang belum disimpan. SENGAJA sesudah useDraf: penyimpanan terakhir draf jalan dulu,
+  // baru bukti yang dibuang dicabut dari draf (agar draf tidak menunjuk bukti yang sudah terhapus).
+  useEffect(() => () => {
+    const dibuang = [...pend.current];
+    dibuang.forEach((v) => deleteBukti(v));
+    const d = dibuang.length ? bacaDraf(kunciDraf) : null;
+    if (d?.f && dibuang.includes(d.f.bukti)) simpanDraf(kunciDraf, { ...d, f: { ...d.f, bukti: '' } });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const koleksi = () => collection(getDb(), 'panitia', k.id, 'kas');
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
@@ -30,8 +49,14 @@ export default function KegiatanKas({ k, kas, h, onReload }) {
     if (v) pend.current.add(v);
     set({ bukti: v });
   };
-  const batal = () => { pend.current.forEach((v) => deleteBukti(v)); pend.current.clear(); setEditId(null); setF(awal(f.tipe)); };
-  const ganti = (tipe) => { batal(); setF(awal(tipe)); };
+  const batal = () => { pend.current.forEach((v) => deleteBukti(v)); pend.current.clear(); const b = awal(f.tipe); dasarRef.current = b; setEditId(null); setF(b); setDipulihkan(false); };
+  const ganti = (tipe) => { batal(); const b = awal(tipe); dasarRef.current = b; setF(b); };
+  // "Buang draf": bukti yang ikut terpulihkan (bukan milik catatan tersimpan) belum menempel pada catatan mana pun, jadi ikut dihapus
+  const buangDraf = () => {
+    const lama = editId ? kas.find((x) => x.id === editId) : null;
+    if (f.bukti && !pend.current.has(f.bukti) && f.bukti !== lama?.bukti) deleteBukti(f.bukti);
+    batal();
+  };
 
   const simpan = async (e) => {
     e.preventDefault();
@@ -57,15 +82,18 @@ export default function KegiatanKas({ k, kas, h, onReload }) {
         await addDoc(koleksi(), { ...data, createdAt: serverTimestamp(), createdBy: me });
       }
       setMsg('Tersimpan ✓');
+      const b = awal(f.tipe);
+      dasarRef.current = b;
       setEditId(null);
-      setF(awal(f.tipe));
+      setF(b);
+      setDipulihkan(false);
       await onReload();
     } catch (err) { setMsg(`Gagal: ${err.message}`); }
     setBusy(false);
   };
 
   const hapus = async (x) => {
-    if (!confirm('Hapus catatan ini?')) return;
+    if (!(await tanya('Hapus catatan ini?', { ya: 'Hapus' }))) return;
     try {
       await deleteDoc(doc(getDb(), 'panitia', k.id, 'kas', x.id));
       if (x.bukti) await deleteBukti(x.bukti);
@@ -76,7 +104,10 @@ export default function KegiatanKas({ k, kas, h, onReload }) {
     pend.current.forEach((v) => deleteBukti(v));
     pend.current.clear();
     setEditId(x.id);
-    setF({ ...awal(x.tipe), ...x, jumlah: String(x.jumlah ?? ''), harga: x.harga ?? '', qty: x.qty ?? 1 });
+    const isi = { ...awal(x.tipe), ...x, jumlah: String(x.jumlah ?? ''), harga: x.harga ?? '', qty: x.qty ?? 1 };
+    dasarRef.current = isi;
+    setDipulihkan(false);
+    setF(isi);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -93,6 +124,7 @@ export default function KegiatanKas({ k, kas, h, onReload }) {
       </div>
 
       <form onSubmit={simpan} className="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
+        <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-bold">{editId ? 'Edit catatan' : 'Catat kas kegiatan'}</h3>
           <div className="flex gap-1 rounded-xl bg-slate-100 p-1">

@@ -1,4 +1,4 @@
-# SIM Yayasan Terpadu (Next.js 14 + Firebase Spark Plan)
+# SIM Yayasan Terpadu (Next.js 16 + Firebase Spark Plan)
 
 1. Buat project Firebase: aktifkan Firestore dan Authentication (Email/Password). Storage TIDAK diperlukan.
 2. Tambahkan user admin di Firebase Console → Authentication → Users. **Email admin harus terverifikasi** (rules menolak tulis bila belum): login Google otomatis terverifikasi; untuk Email/Password, saat login pertama aplikasi mengirim tautan verifikasi — klik tautannya lalu masuk lagi.
@@ -227,3 +227,10 @@ Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (Arial/Helv
 
 **Masih perlu tindakan Anda (di luar kode):** batasi preset Cloudinary unsigned (format, ukuran, folder) dan aktifkan App Check bertahap; pertimbangkan login Google dengan 2-Step Verification dan nonaktifkan sign-up publik / email+password di Firebase Authentication; jalankan `npm audit` (periksa `jspdf` dan keluarga Next 14) lalu perbarui; hapus berkas nyasar `.github/workflows/package-lock` (1 byte); CSP masih *Report-Only* tanpa tujuan laporan. Pembatasan pemulihan cadangan "hanya pemilik" tetap di UI (rules tidak bisa membedakan pemulihan dari tulisan biasa), tetapi kini setiap transaksi yang dipulihkan meninggalkan jejak.
 
+
+## Panel admin tahan refresh (tab & draf isian)
+- **Tab aktif** disimpan di hash URL (`/admin#kas`) dan sessionStorage, jadi refresh tidak kembali ke Identitas. Peran tanpa izin ke tab itu otomatis dialihkan ke tab pertama yang boleh.
+- **Draf isian** semua form admin disimpan otomatis ke sessionStorage (±0,3 detik setelah mengetik, dan segera saat halaman di-refresh/ditutup). Dipulihkan dengan banner "Buang draf"; dihapus setelah berhasil disimpan, saat Batal, atau saat Keluar. Draf terikat ke akun, kedaluwarsa 12 jam, dan hilang saat tab ditutup.
+- Editor Surat/Undangan/Notulen dan kegiatan kepanitiaan (beserta sub-tabnya) kembali terbuka di dokumen yang sama.
+- Tidak bisa dipulihkan: file foto yang dipilih tetapi belum diunggah (galeri massal, tanda tangan/stempel) — pilih ulang. Foto yang sudah diunggah ikut terpulihkan.
+- Logika di `lib/draf.js`, `lib/useDraf.js`, `components/DrafBanner.jsx`; tes di `tests/draf.test.js`.

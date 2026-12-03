@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDoc, collection, doc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { getAuthInstance, getDb } from '../lib/firebase';
@@ -12,17 +12,29 @@ import KegiatanPanitia from './KegiatanPanitia';
 import KegiatanKas from './KegiatanKas';
 import KegiatanLaporan from './KegiatanLaporan';
 import KegiatanRapat from './KegiatanRapat';
+import DrafBanner from './DrafBanner';
+import { tanya } from '../lib/konfirmasi';
+import { hapusDraf, sidik, simpanDraf } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
+
+const KUNCI_BUKA = 'kepanitiaan:buka'; // kegiatan + sub-tab yang sedang dibuka (agar refresh kembali ke sini, bukan ke daftar)
 
 const WARNA = { Persiapan: 'bg-amber-100 text-amber-800', Berlangsung: 'bg-sky-100 text-sky-800', Selesai: 'bg-emerald-100 text-emerald-800' };
 const TABS = [['info', 'Info & RAB'], ['panitia', 'Panitia'], ['rapat', 'Rapat'], ['kas', 'Kas'], ['laporan', 'Laporan']];
 
 function InfoRab({ k, onSaved }) {
   const ambil = (x) => ({ nama: x.nama || '', jenis: x.jenis || 'Lainnya', tanggal: x.tanggal || '', tanggalSelesai: x.tanggalSelesai || '', lokasi: x.lokasi || '', status: x.status || 'Persiapan' });
-  const [f, setF] = useState(ambil(k));
-  const [rab, setRab] = useState(k.rab || []);
+  // Isian Info & RAB bertahan saat refresh (draf, per kegiatan)
+  const draf = useDrafAwal(`kepanitiaan:info:${k.id}`);
+  const [f, setF] = useState(() => (draf?.f ? { ...ambil(k), ...draf.f } : ambil(k)));
+  const [rab, setRab] = useState(() => draf?.rab ?? k.rab ?? []);
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.f);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  useEffect(() => { setF(ambil(k)); setRab(k.rab || []); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idAwal = useRef(k.id); // reset ke data server hanya bila kegiatan berganti (bukan saat pemasangan pertama, agar draf tidak tertimpa)
+  useEffect(() => { if (idAwal.current === k.id) return; idAwal.current = k.id; setF(ambil(k)); setRab(k.rab || []); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kotor = sidik({ f, rab }) !== sidik({ f: ambil(k), rab: k.rab || [] });
+  useDraf(`kepanitiaan:info:${k.id}`, { f, rab }, kotor);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
   const simpan = async (e) => {
     e.preventDefault();
@@ -33,6 +45,7 @@ function InfoRab({ k, onSaved }) {
       const bersih = rab.map((r) => ({ id: r.id || newId(), kategori: String(r.kategori || '').trim(), jumlah: Math.round(num(r.jumlah)) })).filter((r) => r.kategori && r.jumlah > 0);
       await updateDoc(doc(getDb(), 'panitia', k.id), { ...f, nama: f.nama.trim(), rab: bersih });
       setRab(bersih);
+      setDipulihkan(false);
       setMsg('Tersimpan ✓');
       await onSaved();
     } catch (err) { setMsg(`Gagal: ${err.message}`); }
@@ -40,6 +53,7 @@ function InfoRab({ k, onSaved }) {
   };
   return (
     <form onSubmit={simpan} className="space-y-5 rounded-2xl bg-white p-5 shadow-sm">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={() => { setF(ambil(k)); setRab(k.rab || []); setDipulihkan(false); }} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Nama kegiatan</label><input className="inp" value={f.nama} onChange={(e) => set({ nama: e.target.value })} /></div>
         <div><label className="mb-1 block text-sm font-medium">Jenis</label>
@@ -72,7 +86,8 @@ function InfoRab({ k, onSaved }) {
 }
 
 function Detail({ k, profil, onBack, onChanged, onBukaNotulen, tabAwal = 'kas' }) {
-  const [tab, setTab] = useState(tabAwal);
+  const [tab, setTabState] = useState(tabAwal);
+  const setTab = (v) => { setTabState(v); simpanDraf(KUNCI_BUKA, { sel: k.id, tab: v }); }; // sub-tab terakhir dipulihkan saat refresh
   const [kas, setKas] = useState([]);
   const [muat, setMuat] = useState(true);
   const [err, setErr] = useState('');
@@ -88,7 +103,7 @@ function Detail({ k, profil, onBack, onChanged, onBukaNotulen, tabAwal = 'kas' }
   const h = useMemo(() => hitung(kas, k.rab), [kas, k.rab]);
 
   const hapus = async () => {
-    if (!confirm(`Hapus kegiatan "${k.nama}" beserta seluruh catatan kas dan foto notanya? Tidak bisa dibatalkan.`)) return;
+    if (!(await tanya(`Hapus kegiatan "${k.nama}" beserta seluruh catatan kas dan foto notanya? Tidak bisa dibatalkan.`, { ya: 'Hapus' }))) return;
     try {
       const db = getDb();
       // Catatan kas dihapus per kelompok (batch, maks. 400 operasi). Bila ada yang gagal, kegiatan masih utuh dan aman diulang.
@@ -142,9 +157,22 @@ function Detail({ k, profil, onBack, onChanged, onBukaNotulen, tabAwal = 'kas' }
 
 export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {} }) {
   const [list, setList] = useState(null);
-  const [sel, setSel] = useState(awalId || null);
+  // Kegiatan yang sedang dibuka (+ sub-tab) dipulihkan saat refresh. Lompatan dari Notulen (awalId) tetap diutamakan.
+  const marker = useDrafAwal(KUNCI_BUKA);
+  const [sel, setSelState] = useState(awalId || marker?.sel || null);
+  const tabPulih = useRef(marker?.tab || null); // dipakai sekali untuk pemulihan; bukaan berikutnya mulai dari tab bawaan
+  const setSel = (v) => { tabPulih.current = null; setSelState(v); if (v) simpanDraf(KUNCI_BUKA, { sel: v, tab: 'kas' }); else hapusDraf(KUNCI_BUKA); };
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
-  const [baru, setBaru] = useState({ jenis: JENIS_KEGIATAN[0], nama: `${JENIS_KEGIATAN[0]} ${new Date().getFullYear()}`, tanggal: tglHariIni(), lokasi: '' });
+  // Formulir "Kegiatan baru" juga bertahan saat refresh (draf)
+  const drafBaru = useDrafAwal('kepanitiaan:baru');
+  const awalBaru = useRef(null);
+  if (awalBaru.current === null) awalBaru.current = { jenis: JENIS_KEGIATAN[0], nama: `${JENIS_KEGIATAN[0]} ${new Date().getFullYear()}`, tanggal: tglHariIni(), lokasi: '' };
+  const [baru, setBaru] = useState(() => (drafBaru?.baru ? { ...awalBaru.current, ...drafBaru.baru } : awalBaru.current));
+  const [dasarBaru, setDasarBaru] = useState(() => sidik(awalBaru.current));
+  const [baruDipulihkan, setBaruDipulihkan] = useState(!!drafBaru?.baru);
+  const kotorBaru = sidik(baru) !== dasarBaru;
+  useDraf('kepanitiaan:baru', { baru }, kotorBaru);
+  useEffect(() => { if (awalId) simpanDraf(KUNCI_BUKA, { sel: awalId, tab: 'panitia' }); }, [awalId]); // lompat dari Notulen: refresh tetap di kegiatan ini
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -168,6 +196,8 @@ export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {}
         createdAt: serverTimestamp(), createdBy: getAuthInstance().currentUser?.uid || '', // dokumen bisa publik: UID, bukan email
       });
       await muat();
+      setDasarBaru(sidik(baru)); // kegiatan sudah dibuat: formulir tidak lagi "kotor" (draf dihapus)
+      setBaruDipulihkan(false);
       setSel(ref.id);
     } catch (er) { setErr(`Gagal membuat kegiatan: ${er.message}`); }
     setBusy(false);
@@ -175,7 +205,7 @@ export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {}
 
   const k = list?.find((x) => x.id === sel);
   if (sel && list === null) return <div className="flex justify-center py-8"><Loader2 className="animate-spin text-brand-700" /></div>;
-  if (k) return <Detail k={k} profil={profil} onBack={() => setSel(null)} onChanged={muat} onBukaNotulen={onBukaNotulen} tabAwal={awalId && k.id === awalId ? 'panitia' : 'kas'} />;
+  if (k) return <Detail k={k} profil={profil} onBack={() => setSel(null)} onChanged={muat} onBukaNotulen={onBukaNotulen} tabAwal={awalId && k.id === awalId ? 'panitia' : (tabPulih.current && marker?.sel === k.id ? tabPulih.current : 'kas')} />;
 
   return (
     <div className="space-y-5">
@@ -183,6 +213,7 @@ export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {}
       {err && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{err}</p>}
       <form onSubmit={buat} className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
         <h3 className="font-bold">Kegiatan baru</h3>
+        <DrafBanner tampil={baruDipulihkan && kotorBaru} onBuang={() => { setBaru(awalBaru.current); setBaruDipulihkan(false); }} />
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label className="mb-1 block text-sm font-medium">Jenis</label>
             <select className="inp" value={baru.jenis} onChange={(e) => setBaru((p) => ({ ...p, jenis: e.target.value, nama: e.target.value === 'Lainnya' ? p.nama : `${e.target.value} ${new Date().getFullYear()}` }))}>

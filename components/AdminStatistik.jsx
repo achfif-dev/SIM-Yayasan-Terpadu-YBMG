@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { tanya } from '../lib/konfirmasi';
 import { collection, deleteDoc, doc, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { Loader2, RefreshCw, Eye, Users, Trash2 } from 'lucide-react';
 import { getDb } from '../lib/firebase';
@@ -58,7 +59,7 @@ export default function AdminStatistik() {
   useEffect(() => { muat(); }, [muat]);
 
   const reset = async () => {
-    if (!rows || !confirm('Hapus SEMUA data statistik yang tampil (90 hari terakhir)? Tidak bisa dibatalkan.')) return;
+    if (!rows || !(await tanya('Hapus SEMUA data statistik yang tampil (90 hari terakhir)? Tidak bisa dibatalkan.', { ya: 'Hapus semua' }))) return;
     setBusy(true);
     try { await Promise.all(Object.keys(rows).map((id) => deleteDoc(doc(getDb(), 'stats_harian', id)))); } catch (e) { setErr(`Gagal menghapus: ${e.message}`); }
     await muat();

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDocs, limit, orderBy, query, serverTimestamp, startAfter, writeBatch } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, startAfter, writeBatch } from 'firebase/firestore';
 import { ArrowLeft, Copy, Loader2, MessageCircle, Plus, Save, Trash2 } from 'lucide-react';
 import { getDb } from '../lib/firebase';
 import { emailSaya, isiLog, refLog } from '../lib/audit';
@@ -24,17 +24,34 @@ import PilihMargin from './PilihMargin';
 import PilihKertas from './PilihKertas';
 import { tanya } from '../lib/konfirmasi';
 import { urutkanLembaga } from '../lib/lembaga';
+import DrafBanner from './DrafBanner';
+import { hapusDraf, sidik, simpanDraf, tanpaMeta } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 const Kolom = ({ label, children, penuh = false }) => (
   <div className={penuh ? 'sm:col-span-2' : ''}><label className="mb-1 block text-sm font-medium">{label}</label>{children}</div>
 );
 
-function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) {
+const KUNCI_BUKA = 'undangan:buka'; // undangan mana yang sedang dibuka (agar refresh kembali ke editor, bukan ke daftar)
+const KUNCI_BARU = 'undangan:baru';
+
+function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved, onId }) {
+  // Draf isian editor bertahan saat refresh. Kunci per dokumen; undangan baru memakai 'baru' sampai pertama kali disimpan.
+  const draf = useDrafAwal(`undangan:${id || 'baru'}`);
+  // Keadaan awal dihitung SEKALI per pemasangan (undanganBaru() memberi ID acak): dasar perbandingan "isian berubah?"
+  const awalRef = useRef(null);
   // Undangan lama belum punya ukuranMode → tetap 'lama' (tampilan tidak berubah); undanganBaru() membawa 'otomatis'
-  const [u, setU] = useState(() => ({ ...undanganBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') }));
+  if (awalRef.current === null) awalRef.current = { ...undanganBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') };
+  const [u, setU] = useState(() => (draf?.u ? { ...awalRef.current, ...draf.u } : awalRef.current));
+  const [dasar, setDasar] = useState(() => sidik(tanpaMeta(awalRef.current))); // isian tersimpan terakhir
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.u);
   const [docId, setDocId] = useState(id);
+  const lamaRef = useRef(id ? awal : null); // keadaan tersimpan terakhir, untuk jejak audit "sebelum" (bukan `awal` yang basi setelah simpan)
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const kotor = sidik(tanpaMeta(u)) !== dasar;
+  const { buang } = useDraf(`undangan:${docId || 'baru'}`, { u: tanpaMeta(u) }, kotor);
+  const buangDraf = () => { setU(awalRef.current); setDasar(sidik(tanpaMeta(awalRef.current))); setDipulihkan(false); };
   const set = (patch) => setU((p) => ({ ...p, ...patch }));
   const ttdAset = aset.filter((a) => a.jenis === 'Tanda tangan');
   const stmAset = aset.filter((a) => a.jenis === 'Stempel');
@@ -80,9 +97,12 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
       const b = writeBatch(db);
       if (docId) b.update(ref, { ...data, updatedAt: serverTimestamp(), updatedBy: me });
       else b.set(ref, { ...data, createdAt: serverTimestamp(), createdBy: me, updatedAt: serverTimestamp(), updatedBy: me });
-      b.set(refLog(), isiLog({ koleksi: 'undangan', aksi: docId ? 'ubah' : 'tambah', docId: ref.id, sebelum: docId ? ringkas(awal) : null, sesudah: ringkas(data), sumber: 'undangan' }));
+      b.set(refLog(), isiLog({ koleksi: 'undangan', aksi: docId ? 'ubah' : 'tambah', docId: ref.id, sebelum: docId && lamaRef.current ? ringkas(lamaRef.current) : null, sesudah: ringkas(data), sumber: 'undangan' }));
       await b.commit();
-      if (!docId) setDocId(ref.id);
+      lamaRef.current = data;
+      if (!docId) { hapusDraf(KUNCI_BARU); onId?.(ref.id); setDocId(ref.id); } // ID baru: draf 'baru' tidak boleh muncul lagi pada "Undangan baru"
+      setDasar(sidik(tanpaMeta(u)));
+      setDipulihkan(false);
       setMsg('Tersimpan ✓');
       await onSaved();
     } catch (e) { setMsg(`Gagal: ${e.message}`); }
@@ -97,6 +117,7 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
       b.delete(doc(db, 'undangan', docId));
       b.set(refLog(), isiLog({ koleksi: 'undangan', aksi: 'hapus', docId, sebelum: { judul: u.judul || '', acara: u.acara || '', tanggal: u.tanggal || '' }, sumber: 'undangan' }));
       await b.commit();
+      buang();
       await onSaved(); onBack();
     } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
@@ -117,6 +138,7 @@ function Editor({ awal, id, profil, kegiatan, lembaga, aset, onBack, onSaved }) 
 
   return (
     <div className="space-y-5">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-light" onClick={onBack}><ArrowLeft size={14} /> Daftar undangan</button>
         {docId && <button type="button" className="btn-light ml-auto !text-red-600" onClick={hapus}><Trash2 size={14} /> Hapus</button>}
@@ -304,8 +326,26 @@ export default function AdminUndangan() {
   const [lembaga, setLembaga] = useState([]);
   const [aset, setAset] = useState([]);
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
-  const [edit, setEdit] = useState(null); // { id, data }
+  // Undangan yang sedang dibuka dipulihkan saat refresh: undangan baru langsung (draf isinya dipulihkan Editor), undangan lama dibaca ulang dari Firestore.
+  const marker = useDrafAwal(KUNCI_BUKA);
+  const [edit, setEdit] = useState(() => (marker && marker.id === '' ? { id: '', data: undanganBaru() } : null)); // { id, data }
+  const [memulihkan, setMemulihkan] = useState(!!marker?.id);
   const [err, setErr] = useState('');
+  const buka = (e) => { setEdit(e); if (e) simpanDraf(KUNCI_BUKA, { id: e.id }); else hapusDraf(KUNCI_BUKA); };
+
+  useEffect(() => {
+    if (!marker?.id) return undefined;
+    let batal = false;
+    getDoc(doc(getDb(), 'undangan', marker.id))
+      .then((snap) => {
+        if (batal) return;
+        if (snap.exists()) setEdit({ id: snap.id, data: { id: snap.id, ...snap.data() } });
+        else hapusDraf(KUNCI_BUKA); // undangan sudah dihapus
+      })
+      .catch(() => {}) // offline / ditolak: tampilkan daftar biasa
+      .finally(() => { if (!batal) setMemulihkan(false); });
+    return () => { batal = true; };
+  }, [marker]);
 
   const [terakhir, setTerakhir] = useState(null);
   const [habis, setHabis] = useState(true);
@@ -344,23 +384,24 @@ export default function AdminUndangan() {
     daftarAset().then(setAset).catch(() => {});
   }, [muat]);
 
-  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} kegiatan={kegiatan} lembaga={lembaga} aset={aset} onBack={() => setEdit(null)} onSaved={muat} />;
+  if (memulihkan && !edit) return <div className="flex justify-center py-8"><Loader2 className="animate-spin text-brand-700" /></div>;
+  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} kegiatan={kegiatan} lembaga={lembaga} aset={aset} onBack={() => buka(null)} onSaved={muat} onId={(nid) => simpanDraf(KUNCI_BUKA, { id: nid })} />;
 
   return (
     <div className="space-y-5">
       <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">Buat undangan <b>umum</b> atau undangan <b>kegiatan berkepanitiaan</b> (data tanggal, tempat, dan penandatangan terisi dari kegiatan). Semua isian bisa diatur: kop yayasan/lembaga/panitia, kalimat, rincian, penandatangan, tanda tangan, dan stempel. Hasilnya berupa PDF dan teks WhatsApp.</p>
       {err && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{err}</p>}
-      <button type="button" className="btn" onClick={() => setEdit({ id: '', data: undanganBaru() })}><Plus size={14} /> Undangan baru</button>
+      <button type="button" className="btn" onClick={() => buka({ id: '', data: undanganBaru() })}><Plus size={14} /> Undangan baru</button>
       {list === null && <div className="flex justify-center py-6"><Loader2 className="animate-spin text-brand-700" /></div>}
       {list && list.length === 0 && !err && <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500 shadow-sm">Belum ada undangan.</p>}
       <div className="space-y-3">
         {list?.map((x) => (
           <div key={x.id} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit({ id: x.id, data: x })}>
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => buka({ id: x.id, data: x })}>
               <p className="truncate font-semibold">{x.judul || x.acara || 'Undangan'}</p>
               <p className="truncate text-sm text-slate-500">{[x.tipe === 'kegiatan' ? 'Kegiatan' : 'Umum', x.format === 'kartu' ? 'Kartu' : 'Surat', ringkasUndangan(x)].filter(Boolean).join(' · ')}</p>
             </button>
-            <button type="button" className="btn-light" onClick={() => { const { id: _i, createdAt: _c, updatedAt: _u, ...salin } = x; setEdit({ id: '', data: { ...salin, judul: `${x.judul || x.acara || 'Undangan'} (salinan)`, ttd: (x.ttd || []).map((s) => ({ ...s, id: newId() })) } }); }}>Duplikat</button>
+            <button type="button" className="btn-light" onClick={() => { const { id: _i, createdAt: _c, updatedAt: _u, ...salin } = x; hapusDraf(KUNCI_BARU); buka({ id: '', data: { ...salin, judul: `${x.judul || x.acara || 'Undangan'} (salinan)`, ttd: (x.ttd || []).map((s) => ({ ...s, id: newId() })) } }); }}>Duplikat</button>
           </div>
         ))}
       </div>

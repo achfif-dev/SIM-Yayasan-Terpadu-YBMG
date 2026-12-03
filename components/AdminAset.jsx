@@ -6,6 +6,9 @@ import { Loader2, Pencil, Save, ShieldAlert, Trash2, Upload } from 'lucide-react
 import { getDb } from '../lib/firebase';
 import { bacaFoto, daftarAset, hapusAset, olahAset, simpanAset, ubahAset } from '../lib/aset';
 import { JENIS_ASET } from '../lib/ttd';
+import { tanya } from '../lib/konfirmasi';
+import { sidik } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 const PAPAN = { backgroundImage: 'linear-gradient(45deg,#e5e7eb 25%,transparent 25%),linear-gradient(-45deg,#e5e7eb 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e5e7eb 75%),linear-gradient(-45deg,transparent 75%,#e5e7eb 75%)', backgroundSize: '16px 16px', backgroundPosition: '0 0,0 8px,8px -8px,-8px 0', backgroundColor: '#fff' };
 const KOSONG = { jenis: 'Tanda tangan', label: '', nama: '', jabatan: '', lembaga: '' };
@@ -13,7 +16,10 @@ const KOSONG = { jenis: 'Tanda tangan', label: '', nama: '', jabatan: '', lembag
 export default function AdminAset({ isOwner }) {
   const [list, setList] = useState(null);
   const [lembaga, setLembaga] = useState([]);
-  const [f, setF] = useState(KOSONG);
+  // Isian teks (label, nama, jabatan, lembaga) bertahan saat refresh. Foto yang dipilih tidak bisa disimpan: pilih ulang setelah refresh.
+  const draf = useDrafAwal('aset');
+  const [f, setF] = useState(() => ({ ...KOSONG, ...(draf?.f || {}) }));
+  useDraf('aset', { f }, sidik(f) !== sidik(KOSONG));
   const [foto, setFoto] = useState(null); // { w, h, px }
   const [hapusLatar, setHapusLatar] = useState(true);
   const [ambang, setAmbang] = useState(200);
@@ -61,7 +67,7 @@ export default function AdminAset({ isOwner }) {
   };
 
   const hapus = async (a) => {
-    if (!confirm(`Hapus "${a.label}"? PDF berikutnya tidak akan memakainya lagi.`)) return;
+    if (!(await tanya(`Hapus "${a.label}"? PDF berikutnya tidak akan memakainya lagi.`, { ya: 'Hapus' }))) return;
     try { await hapusAset(a.id); await muat(true); } catch (er) { setErr(er?.code === 'permission-denied' ? 'Hanya pemilik yang boleh menghapus.' : er.message); }
   };
   const ganti = async (a) => {

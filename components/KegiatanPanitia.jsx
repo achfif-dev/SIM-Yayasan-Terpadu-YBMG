@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Copy, Loader2, MessageCircle, Plus, Save, Trash2 } from 'lucide-react';
 import { getDb } from '../lib/firebase';
@@ -10,6 +10,10 @@ import { pdfStruktur } from '../lib/pdfdoc';
 import PdfAksi from './PdfAksi';
 import PilihTanda from './PilihTanda';
 import { siapkanTanda } from '../lib/aset';
+import DrafBanner from './DrafBanner';
+import { tanya } from '../lib/konfirmasi';
+import { sidik } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 
 // Beri tiap seksi identitas tetap (_sid) saat data dimuat, supaya nama seksi bisa diketik bebas
 // (dikosongkan, diberi spasi, dll.) tanpa baris-barisnya "lepas" dari seksinya. _sid tidak disimpan.
@@ -32,19 +36,28 @@ const kelompokSid = (rows) => {
   return [...peta.values()];
 };
 
+// Isi susunan tanpa _sid (acak): dasar perbandingan "susunan berubah dari yang tersimpan?"
+const isiSusunan = (a) => sidik((a || []).map((r) => [String(r.seksi || '').trim() || 'Lainnya', String(r.jabatan || '').trim(), String(r.nama || '').trim()]));
+
 export default function KegiatanPanitia({ k, profil, onSaved }) {
-  const [rows, setRows] = useState(() => denganSid(k.struktur));
+  // Susunan panitia bertahan saat refresh (draf, per kegiatan)
+  const draf = useDrafAwal(`kepanitiaan:panitia:${k.id}`);
+  const [rows, setRows] = useState(() => (Array.isArray(draf?.rows) ? draf.rows : denganSid(k.struktur)));
+  const [dipulihkan, setDipulihkan] = useState(Array.isArray(draf?.rows));
   const [seksiBaru, setSeksiBaru] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pilihTanda, setPilihTanda] = useState({});
-  useEffect(() => { setRows(denganSid(k.struktur)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idAwal = useRef(k.id); // reset ke data server hanya bila kegiatan berganti (bukan saat pemasangan pertama, agar draf tidak tertimpa)
+  useEffect(() => { if (idAwal.current === k.id) return; idAwal.current = k.id; setRows(denganSid(k.struktur)); }, [k.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kotor = isiSusunan(rows) !== isiSusunan(k.struktur);
+  useDraf(`kepanitiaan:panitia:${k.id}`, { rows }, kotor);
 
   const ubah = (id, patch) => setRows((p) => p.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const hapus = (id) => setRows((p) => p.filter((r) => r.id !== id));
   const tambah = (seksi, jabatan = 'Anggota', sid = newId()) => setRows((p) => [...p, { id: newId(), seksi, jabatan, nama: '', _sid: sid }]);
   const ganti = (sid, baru) => setRows((p) => p.map((r) => (r._sid === sid ? { ...r, seksi: baru } : r)));
-  const hapusSeksi = (sid, nama) => { if (confirm(`Hapus seksi "${String(nama || '').trim() || 'tanpa nama'}" beserta seluruh anggotanya?`)) setRows((p) => p.filter((r) => r._sid !== sid)); };
+  const hapusSeksi = async (sid, nama) => { if (await tanya(`Hapus seksi "${String(nama || '').trim() || 'tanpa nama'}" beserta seluruh anggotanya?`, { ya: 'Hapus' })) setRows((p) => p.filter((r) => r._sid !== sid)); };
   const groups = useMemo(() => kelompokSid(rows), [rows]);
 
   const simpan = async () => {
@@ -54,6 +67,7 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
       const bersih = rows.map((r) => ({ id: r.id, seksi: String(r.seksi || '').trim() || 'Lainnya', jabatan: String(r.jabatan || '').trim(), nama: String(r.nama || '').trim() }));
       await updateDoc(doc(getDb(), 'panitia', k.id), { struktur: bersih });
       setRows(bersih.map((b, i) => ({ ...b, _sid: rows[i]._sid })));
+      setDipulihkan(false);
       setMsg('Tersimpan ✓');
       await onSaved?.();
     } catch (e) { setMsg(`Gagal: ${e.message}`); }
@@ -66,6 +80,7 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
 
   return (
     <div className="space-y-5">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={() => { setRows(denganSid(k.struktur)); setDipulihkan(false); }} />
       <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">Isi nama pada tiap jabatan. Baris yang namanya kosong tidak ikut tampil di teks/PDF. Jabatan <b>Ketua Panitia</b> dan <b>Bendahara</b> otomatis dipakai sebagai penandatangan laporan.</p>
       {groups.map((g) => (
         <div key={g.sid} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Copy, Hash, Loader2, MessageCircle, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { getDb } from '../lib/firebase';
 import { bukaWA, salinTeks } from '../lib/bagikan';
@@ -14,7 +14,10 @@ import {
   blokBaru, dataKopSurat, formatNomor, klonBlok, kodeDefault, kopSuratHilang, namaSurat, penandaBaru, peringatanSurat, ringkasSurat,
   suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
 } from '../lib/surat';
-import { hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/suratDb';
+import { KOLEKSI_SURAT, hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/suratDb';
+import DrafBanner from './DrafBanner';
+import { hapusDraf, sidik, simpanDraf, tanpaMeta } from '../lib/draf';
+import { useDraf, useDrafAwal } from '../lib/useDraf';
 import { FONT_SURAT, cariFont } from '../lib/fontSurat';
 import { FONT_ARAB } from '../lib/fontArab';
 import { pdfSurat } from '../lib/pdfdoc';
@@ -75,14 +78,27 @@ function EditorBlok({ b, i, jumlah, onUbah, onHapus, onPindah }) {
   );
 }
 
-function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
+const KUNCI_BUKA = 'surat:buka'; // surat mana yang sedang dibuka (agar refresh kembali ke editor, bukan ke daftar)
+const KUNCI_BARU = 'surat:baru';
+
+function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
+  // Draf isian editor bertahan saat refresh. Kunci per dokumen; surat baru memakai 'baru' sampai pertama kali disimpan.
+  const draf = useDrafAwal(`surat:${id || 'baru'}`);
+  // Keadaan awal dihitung SEKALI per pemasangan (suratBaru() memberi ID acak pada blok): dasar perbandingan "isian berubah?"
+  const awalRef = useRef(null);
   // Surat lama belum punya ukuranMode → tetap 'lama' (tampilan tidak berubah); suratBaru() membawa 'otomatis'
-  const [s, setS] = useState(() => ({ ...suratBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') }));
+  if (awalRef.current === null) awalRef.current = { ...suratBaru(), ...awal, ukuranMode: awal?.ukuranMode || (id ? 'lama' : 'otomatis'), marginMode: awal?.marginMode || (id ? 'lama' : 'anri') };
+  const [s, setS] = useState(() => (draf?.s ? { ...awalRef.current, ...draf.s } : awalRef.current));
+  const [dasar, setDasar] = useState(() => sidik(tanpaMeta(awalRef.current))); // isian tersimpan terakhir
+  const [dipulihkan, setDipulihkan] = useState(!!draf?.s);
   const [docId, setDocId] = useState(id);
   const [lama, setLama] = useState(id ? awal : null); // keadaan tersimpan terakhir, untuk jejak audit "sebelum"
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [konfNomor, setKonfNomor] = useState(false); // konfirmasi terbit nomor tampil di halaman (confirm() bisa diblokir di PWA/webview)
+  const kotor = sidik(tanpaMeta(s)) !== dasar;
+  const { buang } = useDraf(`surat:${docId || 'baru'}`, { s: tanpaMeta(s) }, kotor);
+  const buangDraf = () => { setS(awalRef.current); setDasar(sidik(tanpaMeta(awalRef.current))); setDipulihkan(false); };
   const set = (patch) => setS((p) => ({ ...p, ...patch }));
   const ttdAset = aset.filter((a) => a.jenis === 'Tanda tangan');
   const stmAset = aset.filter((a) => a.jenis === 'Stempel');
@@ -149,9 +165,13 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
     try {
       const data = { ...s, judul: String(s.judul || '').trim() || namaSurat(s) };
       const nid = await simpanSurat({ id: docId, data, lama });
+      if (!docId) hapusDraf(KUNCI_BARU); // dokumen sudah punya ID: draf 'baru' tidak boleh muncul lagi pada "Surat baru"
+      onId?.(nid);
       setDocId(nid);
       setLama({ ...data, id: nid });
       setS(data);
+      setDasar(sidik(tanpaMeta(data)));
+      setDipulihkan(false);
       setMsg('Tersimpan ✓');
       await onSaved();
     } catch (e) { setMsg(`Gagal: ${galatFirestore(e)}`); }
@@ -178,9 +198,13 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
       const data = { ...s, judul: String(s.judul || '').trim() || namaSurat(s) };
       const r = await terbitkanNomor({ id: docId, data });
       const baru = { ...data, nomor: r.nomor, nomorUrut: r.urut, status: 'Final' };
+      if (!docId) hapusDraf(KUNCI_BARU);
+      onId?.(r.id);
       setDocId(r.id);
       setLama({ ...baru, id: r.id });
       setS(baru);
+      setDasar(sidik(tanpaMeta(baru)));
+      setDipulihkan(false);
       setMsg(`Nomor terbit: ${r.nomor} ✓`);
       await onSaved();
     } catch (e) { setMsg(`Gagal menerbitkan nomor: ${galatFirestore(e)}`); }
@@ -191,7 +215,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
     if (!docId) return;
     const peringatanNomor = terbit ? `\n\nSurat ini sudah bernomor ${s.nomor}. Nomor itu TIDAK dipakai ulang (tercatat di riwayat).` : '';
     if (!(await tanya(`Hapus surat ini? Tidak bisa dibatalkan.${peringatanNomor}`, { ya: 'Hapus' }))) return;
-    try { await hapusSurat({ id: docId, lama: lama || s }); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
+    try { await hapusSurat({ id: docId, lama: lama || s }); buang(); await onSaved(); onBack(); } catch (e) { setMsg(`Gagal menghapus: ${e.message}`); }
   };
 
   const siapkanTandaSurat = async () => {
@@ -210,6 +234,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved }) {
 
   return (
     <div className="space-y-5">
+      <DrafBanner tampil={dipulihkan && kotor} onBuang={buangDraf} />
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-light" onClick={onBack}><ArrowLeft size={14} /> Daftar surat</button>
         {docId && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA[s.status] || WARNA.Draf}`}>{s.status || 'Draf'}</span>}
@@ -414,10 +439,28 @@ export default function AdminSurat() {
   const [lembaga, setLembaga] = useState([]);
   const [aset, setAset] = useState([]);
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
-  const [edit, setEdit] = useState(null); // { id, data }
+  // Surat yang sedang dibuka dipulihkan saat refresh: surat baru langsung (draf isinya dipulihkan Editor), surat lama dibaca ulang dari Firestore.
+  const marker = useDrafAwal(KUNCI_BUKA);
+  const [edit, setEdit] = useState(() => (marker && marker.id === '' ? { id: '', data: suratBaru() } : null)); // { id, data }
+  const [memulihkan, setMemulihkan] = useState(!!marker?.id);
   const [err, setErr] = useState('');
   const [cari, setCari] = useState('');
   const [status, setStatus] = useState('');
+  const buka = (e) => { setEdit(e); if (e) simpanDraf(KUNCI_BUKA, { id: e.id }); else hapusDraf(KUNCI_BUKA); };
+
+  useEffect(() => {
+    if (!marker?.id) return undefined;
+    let batal = false;
+    getDoc(doc(getDb(), KOLEKSI_SURAT, marker.id))
+      .then((snap) => {
+        if (batal) return;
+        if (snap.exists()) setEdit({ id: snap.id, data: { id: snap.id, ...snap.data() } });
+        else hapusDraf(KUNCI_BUKA); // surat sudah dihapus
+      })
+      .catch(() => {}) // offline / ditolak: tampilkan daftar biasa
+      .finally(() => { if (!batal) setMemulihkan(false); });
+    return () => { batal = true; };
+  }, [marker]);
 
   const muat = useCallback(async () => {
     try {
@@ -453,11 +496,13 @@ export default function AdminSurat() {
       && (!k || [x.judul, x.perihal, x.judulSurat, x.nomor, x.kepada, x.atasNama].some((v) => String(v || '').toLowerCase().includes(k))));
   }, [list, cari, status]);
 
-  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} lembaga={lembaga} aset={aset} onBack={() => setEdit(null)} onSaved={muat} />;
+  if (memulihkan && !edit) return <div className="flex justify-center py-8"><Loader2 className="animate-spin text-brand-700" /></div>;
+  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} lembaga={lembaga} aset={aset} onBack={() => buka(null)} onSaved={muat} onId={(nid) => simpanDraf(KUNCI_BUKA, { id: nid })} />;
 
   const duplikat = (x) => {
     const { id: _i, createdAt: _c, createdBy: _cb, updatedAt: _u, updatedBy: _ub, nomorKunci: _nk, ...salin } = x; // eslint-disable-line no-unused-vars
-    setEdit({
+    hapusDraf(KUNCI_BARU); // salinan harus tampil apa adanya, bukan draf "surat baru" yang tertinggal
+    buka({
       id: '',
       data: {
         ...salin, judul: `${namaSurat(x)} (salinan)`, status: 'Draf', nomor: x.nomorMode === 'otomatis' ? '' : x.nomor || '', nomorUrut: 0,
@@ -473,7 +518,7 @@ export default function AdminSurat() {
       </p>
       {err && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{err}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn" onClick={() => setEdit({ id: '', data: suratBaru() })}><Plus size={14} /> Surat baru</button>
+        <button type="button" className="btn" onClick={() => buka({ id: '', data: suratBaru() })}><Plus size={14} /> Surat baru</button>
         <div className="relative min-w-[12rem] flex-1">
           <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input className="inp !pl-9" placeholder="Cari nomor, perihal, penerima…" value={cari} onChange={(e) => setCari(e.target.value)} aria-label="Cari surat" />
@@ -485,7 +530,7 @@ export default function AdminSurat() {
       <div className="space-y-3">
         {tampil.map((x) => (
           <div key={x.id} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit({ id: x.id, data: x })}>
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => buka({ id: x.id, data: x })}>
               <p className="flex items-center gap-2 truncate font-semibold">
                 <span className="truncate">{namaSurat(x)}</span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${WARNA[x.status] || WARNA.Draf}`}>{x.status || 'Draf'}</span>
