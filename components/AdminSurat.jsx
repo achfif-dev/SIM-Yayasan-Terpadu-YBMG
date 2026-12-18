@@ -12,7 +12,7 @@ import { urutkanLembaga } from '../lib/lembaga';
 import {
   BENTUK, GAYA_DAFTAR, KOP_SURAT, MAKS_BLOK, MAKS_PENANDA, MODE_NOMOR, POLA_NOMOR, RAGAM, STATUS_SURAT, TEMPLATE_SURAT,
   blokBaru, dataKopSurat, formatNomor, klonBlok, kodeDefault, kopSuratHilang, namaSurat, penandaBaru, peringatanSurat, ringkasSurat,
-  suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
+  isiKopDariKegiatan, suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
 } from '../lib/surat';
 import { KOLEKSI_SURAT, hapusSurat, muatSurat, simpanSurat, terbitkanNomor } from '../lib/suratDb';
 import DrafBanner from './DrafBanner';
@@ -81,7 +81,7 @@ function EditorBlok({ b, i, jumlah, onUbah, onHapus, onPindah }) {
 const KUNCI_BUKA = 'surat:buka'; // surat mana yang sedang dibuka (agar refresh kembali ke editor, bukan ke daftar)
 const KUNCI_BARU = 'surat:baru';
 
-function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
+function Editor({ awal, id, profil, lembaga, kegiatan = [], aset, onBack, onSaved, onId }) {
   // Draf isian editor bertahan saat refresh. Kunci per dokumen; surat baru memakai 'baru' sampai pertama kali disimpan.
   const draf = useDrafAwal(`surat:${id || 'baru'}`);
   // Keadaan awal dihitung SEKALI per pemasangan (suratBaru() memberi ID acak pada blok): dasar perbandingan "isian berubah?"
@@ -106,6 +106,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
   const kop = useMemo(() => dataKopSurat(profil, s, lembaga), [profil, s, lembaga]);
   const hilang = kopSuratHilang(s, lembaga);
   const daftarLembaga = useMemo(() => urutkanLembaga(lembaga).filter((x) => x.namaLembaga && (s.kopJenis === 'unit' ? x._anak : !x._anak)), [lembaga, s.kopJenis]);
+  const semuaLembaga = useMemo(() => urutkanLembaga(lembaga).filter((x) => x.namaLembaga), [lembaga]);
   const peringatan = useMemo(() => peringatanSurat(s), [s]);
   const terbit = Number(s.nomorUrut) > 0;
 
@@ -117,6 +118,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
   const pilihKop = (jenis) => {
     const patch = { kopJenis: jenis };
     if (jenis === 'yayasan' || jenis === 'tanpa' || jenis !== s.kopJenis) { patch.atasId = ''; patch.atasNama = ''; }
+    if (jenis === 'panitia' && !String(s.panitiaJudul || '').trim()) patch.panitiaJudul = 'PANITIA PENYELENGGARAAN';
     set(patch);
   };
 
@@ -132,9 +134,22 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
     set(patch);
   };
 
+  // Kop panitia: pilih kegiatan berkepanitiaan → acara, lokasi, Ketua & Sekretaris terisi (saran awal, tetap bisa diubah)
+  const pilihKegiatan = (kid) => {
+    const k = kegiatan.find((x) => x.id === kid);
+    if (!k) { set({ kegiatanId: '' }); return; }
+    set(isiKopDariKegiatan(k));
+    setMsg('Kop & penandatangan terisi dari kegiatan — periksa kembali.');
+  };
+  // Lembaga/masjid induk pada kop panitia hanya dipakai untuk logo & alamat sekretariat
+  const pilihInduk = (lid) => {
+    const l = lembaga.find((x) => x.id === lid);
+    set(l ? { atasId: l.id, atasNama: l.namaLembaga } : { atasId: '', atasNama: '' });
+  };
+
   const pilihModeNomor = (mode) => {
     const patch = { nomorMode: mode };
-    if (mode === 'otomatis' && !String(s.kodeSurat || '').trim()) patch.kodeSurat = kodeDefault((kop || profil).namaYayasan, s.kodeJenis);
+    if (mode === 'otomatis' && !String(s.kodeSurat || '').trim()) patch.kodeSurat = kodeDefault((kop || profil).pengirim || (kop || profil).namaYayasan, s.kodeJenis);
     if (mode === 'otomatis' && !String(s.polaNomor || '').trim()) patch.polaNomor = POLA_NOMOR;
     set(patch);
   };
@@ -275,6 +290,26 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
               </select>
             </Kolom>
           )}
+          {s.kopJenis === 'panitia' && (
+            <>
+              <Kolom label="Kegiatan berkepanitiaan (isi otomatis, opsional)" penuh>
+                <select className="inp" value={s.kegiatanId || ''} onChange={(e) => pilihKegiatan(e.target.value)}>
+                  <option value="">— isi manual —</option>
+                  {kegiatan.map((k) => <option key={k.id} value={k.id}>{k.nama}</option>)}
+                </select>
+              </Kolom>
+              <Kolom label="Judul panitia (baris pertama kop)"><input className="inp" value={s.panitiaJudul || ''} onChange={(e) => set({ panitiaJudul: e.target.value })} placeholder="PANITIA PENYELENGGARAAN" /></Kolom>
+              <Kolom label="Nama acara"><input className="inp" value={s.panitiaAcara || ''} onChange={(e) => set({ panitiaAcara: e.target.value })} placeholder="mis. Peringatan Isro' Mi'roj Nabi Muhammad SAW" /></Kolom>
+              <Kolom label="Lokasi / penyelenggara" penuh><input className="inp" value={s.panitiaLokasi || ''} onChange={(e) => set({ panitiaLokasi: e.target.value })} placeholder="mis. Masjid Jami' Bahrul Muttaqin Gilipari Ujung Piring Bangkalan" /></Kolom>
+              <Kolom label="Lembaga/masjid induk (logo & alamat sekretariat, opsional)">
+                <select className="inp" value={s.atasId || ''} onChange={(e) => pilihInduk(e.target.value)}>
+                  <option value="">— pakai logo & alamat yayasan —</option>
+                  {semuaLembaga.map((l) => <option key={l.id} value={l.id}>{l.namaLembaga}</option>)}
+                </select>
+              </Kolom>
+              <Kolom label="Teks kotak sekretariat (kosong = otomatis dari alamat & telepon)"><input className="inp" value={s.panitiaSekretariat || ''} onChange={(e) => set({ panitiaSekretariat: e.target.value })} placeholder="Sekretariat Masjid Jami' Bahrul Muttaqin. Tlp. 0852…" /></Kolom>
+            </>
+          )}
           <Kolom label="Jenis huruf">
             <select className="inp" value={s.fontSurat || 'bawaan'} onChange={(e) => set({ fontSurat: e.target.value })}>{FONT_SURAT.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>
             <p className="mt-1 text-xs text-slate-500">{cariFont(s.fontSurat).catatan}</p>
@@ -288,6 +323,7 @@ function Editor({ awal, id, profil, lembaga, aset, onBack, onSaved, onId }) {
           <PilihMargin d={s} set={set} />
           {s.kopJenis !== 'tanpa' && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={s.tampilLogo !== false} onChange={(e) => set({ tampilLogo: e.target.checked })} /> Tampilkan logo di kop</label>}
         </div>
+        {s.kopJenis === 'panitia' && <p className="text-xs text-slate-500">Format kop mengikuti contoh surat kepanitiaan: judul panitia, nama acara, lokasi, lalu kotak sekretariat. Penandatangan: Ketua dan Sekretaris panitia.</p>}
         {(s.kopJenis === 'lembaga' || s.kopJenis === 'unit') && <p className="text-xs text-slate-500">Alamat, telepon, dan email pada kop diambil dari data lembaga/unit (Admin → Lembaga). Bila kosong, dipakai data yayasan.</p>}
       </Kartu>
 
@@ -437,6 +473,7 @@ export default function AdminSurat() {
   const [habis, setHabis] = useState(true);
   const [muatLagi, setMuatLagi] = useState(false);
   const [lembaga, setLembaga] = useState([]);
+  const [kegiatan, setKegiatan] = useState([]);
   const [aset, setAset] = useState([]);
   const [profil, setProfil] = useState({ namaYayasan: 'Yayasan' });
   // Surat yang sedang dibuka dipulihkan saat refresh: surat baru langsung (draf isinya dipulihkan Editor), surat lama dibaca ulang dari Firestore.
@@ -487,6 +524,7 @@ export default function AdminSurat() {
     muat();
     muatProfil().then(setProfil);
     getDocs(collection(getDb(), 'institutions')).then((q) => setLembaga(q.docs.map((d) => ({ id: d.id, ...d.data() })))).catch(() => {});
+    getDocs(collection(getDb(), 'panitia')).then((q) => setKegiatan(q.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))))).catch(() => {});
     daftarAset().then(setAset).catch(() => {});
   }, [muat]);
 
@@ -497,7 +535,7 @@ export default function AdminSurat() {
   }, [list, cari, status]);
 
   if (memulihkan && !edit) return <div className="flex justify-center py-8"><Loader2 className="animate-spin text-brand-700" /></div>;
-  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} lembaga={lembaga} aset={aset} onBack={() => buka(null)} onSaved={muat} onId={(nid) => simpanDraf(KUNCI_BUKA, { id: nid })} />;
+  if (edit) return <Editor key={edit.id || 'baru'} awal={edit.data} id={edit.id} profil={profil} lembaga={lembaga} kegiatan={kegiatan} aset={aset} onBack={() => buka(null)} onSaved={muat} onId={(nid) => simpanDraf(KUNCI_BUKA, { id: nid })} />;
 
   const duplikat = (x) => {
     const { id: _i, createdAt: _c, createdBy: _cb, updatedAt: _u, updatedBy: _ub, nomorKunci: _nk, ...salin } = x; // eslint-disable-line no-unused-vars
@@ -514,7 +552,7 @@ export default function AdminSurat() {
   return (
     <div className="space-y-5">
       <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">
-        Buat surat <b>resmi</b> maupun <b>tidak resmi</b> atas nama <b>yayasan</b>, <b>lembaga</b>, atau <b>unit</b>. Isinya bebas diatur (paragraf, daftar, rincian), nomor bisa diketik atau diberikan otomatis, dan hasilnya berupa PDF serta teks WhatsApp. Untuk undangan acara, tetap gunakan menu Undangan.
+        Buat surat <b>resmi</b> maupun <b>tidak resmi</b> atas nama <b>yayasan</b>, <b>lembaga</b>, <b>unit</b>, atau <b>panitia kegiatan</b>. Isinya bebas diatur (paragraf, daftar, rincian), nomor bisa diketik atau diberikan otomatis, dan hasilnya berupa PDF serta teks WhatsApp. Untuk undangan acara, tetap gunakan menu Undangan.
       </p>
       {err && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{err}</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -535,7 +573,7 @@ export default function AdminSurat() {
                 <span className="truncate">{namaSurat(x)}</span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${WARNA[x.status] || WARNA.Draf}`}>{x.status || 'Draf'}</span>
               </p>
-              <p className="truncate text-sm text-slate-500">{[ringkasSurat(x), x.kopJenis === 'lembaga' || x.kopJenis === 'unit' ? x.atasNama : ''].filter(Boolean).join(' · ')}</p>
+              <p className="truncate text-sm text-slate-500">{[ringkasSurat(x), x.kopJenis === 'lembaga' || x.kopJenis === 'unit' ? x.atasNama : x.kopJenis === 'panitia' ? `Panitia ${x.panitiaAcara || ''}`.trim() : ''].filter(Boolean).join(' · ')}</p>
             </button>
             <button type="button" className="btn-light" onClick={() => duplikat(x)}>Duplikat</button>
           </div>

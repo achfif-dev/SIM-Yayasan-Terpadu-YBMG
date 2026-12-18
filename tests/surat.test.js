@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { KOLEKSI } from '../lib/cadangan';
 import { cariLembaga, dataKop, kopHilang } from '../lib/undangan';
 import {
-  POLA_NOMOR, TEMPLATE_SURAT, blokTerisi, bulanRomawi, butirDaftar, dataKopSurat, formatNomor, kodeDefault, kopSuratHilang, kunciCounter,
+  POLA_NOMOR, TEMPLATE_SURAT, blokTerisi, bulanRomawi, butirDaftar, dataKopSurat, formatNomor, isiKopDariKegiatan, kodeDefault, kopSuratHilang, kunciCounter,
   paragrafBaru, penanda, peringatanSurat, rincianBaru, singkatan, suratBaru, teksSurat, terapkanTemplateSurat, validasiSurat,
 } from '../lib/surat';
 
@@ -208,5 +208,40 @@ describe('cadangan', () => {
   it('surat ikut cadangan & pemulihan; penghitung nomor hanya arsip', () => {
     expect(KOLEKSI.some((k) => k.id === 'surat' && k.pulihkan)).toBe(true);
     expect(KOLEKSI.some((k) => k.id === 'surat_nomor' && !k.pulihkan)).toBe(true);
+  });
+});
+
+describe('kop panitia kegiatan (format surat kepanitiaan)', () => {
+  const profil = { namaYayasan: 'Yayasan A', alamat: 'Jl. Raya 1', telepon: '0852', logoUrl: 'y.png' };
+  const masjid = [{ id: 'M1', namaLembaga: "Masjid Jami' Bahrul Muttaqin", logoUrl: 'm.png', alamat: 'Gilipari Ujung Piring', telepon: '08123' }];
+  const pan = (o = {}) => siap({ kopJenis: 'panitia', panitiaJudul: 'PANITIA PENYELENGGARAAN', panitiaAcara: "Peringatan Isro' Mi'roj Nabi Muhammad SAW", panitiaLokasi: "Masjid Jami' Bahrul Muttaqin Gilipari Ujung Piring Bangkalan", ...o });
+  it('judul tebal, baris acara & lokasi, lalu kotak sekretariat', () => {
+    const k = dataKopSurat(profil, pan(), []);
+    expect(k.namaYayasan).toBe('PANITIA PENYELENGGARAAN');
+    expect(k.kopBaris).toEqual(["PERINGATAN ISRO' MI'ROJ NABI MUHAMMAD SAW", "Masjid Jami' Bahrul Muttaqin Gilipari Ujung Piring Bangkalan"]);
+    expect(k.sekretariat).toContain('Sekretariat Yayasan A');
+    expect(k.pengirim).toBe("Panitia Peringatan Isro' Mi'roj Nabi Muhammad SAW");
+  });
+  it('lembaga induk memberi logo & alamat sekretariat; teks sekretariat manual didahulukan', () => {
+    const k = dataKopSurat(profil, pan({ atasId: 'M1', atasNama: "Masjid Jami' Bahrul Muttaqin" }), masjid);
+    expect(k.logoUrl).toBe('m.png');
+    expect(k.sekretariat).toContain('Gilipari Ujung Piring');
+    expect(dataKopSurat(profil, pan({ panitiaSekretariat: 'Sekretariat X. Tlp. 1' }), []).sekretariat).toBe('Sekretariat X. Tlp. 1');
+  });
+  it('judul kosong kembali ke PANITIA PENYELENGGARAAN; tidak dianggap kop hilang', () => {
+    expect(dataKopSurat(profil, pan({ panitiaJudul: ' ' }), []).namaYayasan).toBe('PANITIA PENYELENGGARAAN');
+    expect(kopSuratHilang(pan({ atasId: 'X' }), [])).toBe(false);
+  });
+  it('wajib mengisi nama acara', () => {
+    expect(validasiSurat(pan({ panitiaAcara: '' }))).toMatch(/nama acara/i);
+    expect(validasiSurat(pan())).toBe('');
+  });
+  it('isi dari kegiatan: acara, lokasi, Ketua & Sekretaris', () => {
+    const p = isiKopDariKegiatan({ id: 'K1', nama: 'Isro Miroj', lokasi: 'Masjid Jami', struktur: [{ jabatan: 'Ketua Panitia', nama: 'M Ridwan' }, { jabatan: 'Sekretaris', nama: 'H. Romlan' }] });
+    expect(p).toMatchObject({ kopJenis: 'panitia', kegiatanId: 'K1', panitiaAcara: 'Isro Miroj', panitiaLokasi: 'Masjid Jami' });
+    expect(p.ttd.map((x) => [x.jabatan, x.nama])).toEqual([['Ketua', 'M Ridwan'], ['Sekretaris', 'H. Romlan']]);
+  });
+  it('undangan lama (tanpa panitiaAcara) tetap memakai kop "PANITIA <ACARA>"', () => {
+    expect(dataKop(profil, { kopJenis: 'panitia', kegiatanNama: 'Maulid' }, []).namaYayasan).toBe('PANITIA MAULID');
   });
 });

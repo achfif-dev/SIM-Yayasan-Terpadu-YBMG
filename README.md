@@ -234,3 +234,10 @@ Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (Arial/Helv
 - Editor Surat/Undangan/Notulen dan kegiatan kepanitiaan (beserta sub-tabnya) kembali terbuka di dokumen yang sama.
 - Tidak bisa dipulihkan: file foto yang dipilih tetapi belum diunggah (galeri massal, tanda tangan/stempel) — pilih ulang. Foto yang sudah diunggah ikut terpulihkan.
 - Logika di `lib/draf.js`, `lib/useDraf.js`, `components/DrafBanner.jsx`; tes di `tests/draf.test.js`.
+
+## Surat atas nama Panitia kegiatan (kop kepanitiaan)
+- **Admin → Surat → 2. Atas nama & kop → Atas nama Panitia kegiatan**: kop mengikuti contoh surat kepanitiaan — judul tebal (bawaan `PANITIA PENYELENGGARAAN`), nama acara, lokasi/penyelenggara, lalu **kotak sekretariat**. Logo di kiri.
+- Pilih **Kegiatan berkepanitiaan** untuk mengisi nama acara, lokasi, serta penandatangan **Ketua** dan **Sekretaris** otomatis dari struktur panitia (hanya saran, tetap bisa diubah). Bisa juga diisi manual.
+- **Lembaga/masjid induk** (opsional) memberi logo dan alamat/telepon sekretariat; bila kosong dipakai data yayasan. Teks kotak sekretariat bisa diketik sendiri.
+- Berlaku untuk PDF, Word, dan teks WhatsApp. Undangan lama yang memakai kop panitia tidak berubah.
+- **Wajib**: tempel ulang `firestore.rules` ke Firestore → Rules → Publish (jenis kop `panitia` ditambahkan pada aturan surat); tanpa ini surat berkop panitia ditolak saat disimpan.

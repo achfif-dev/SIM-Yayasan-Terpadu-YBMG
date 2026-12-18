@@ -97,7 +97,7 @@ service cloud.firestore {
       return d.judul is string && d.judul.size() > 0 && d.judul.size() <= 300
         && d.get('status', 'Draf') in ['Draf', 'Final']
         && d.get('ragam', 'resmi') in ['resmi', 'tidak_resmi']
-        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'unit', 'tanpa']
+        && d.get('kopJenis', 'yayasan') in ['yayasan', 'lembaga', 'unit', 'panitia', 'tanpa']
         && d.get('nomorMode', 'manual') in ['manual', 'otomatis', 'tanpa']
         && d.get('isi', []) is list && d.get('isi', []).size() <= 60
         && d.get('ttd', []) is list && d.get('ttd', []).size() <= 3
