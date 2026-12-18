@@ -45,6 +45,7 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
   const [rows, setRows] = useState(() => (Array.isArray(draf?.rows) ? draf.rows : denganSid(k.struktur)));
   const [dipulihkan, setDipulihkan] = useState(Array.isArray(draf?.rows));
   const [seksiBaru, setSeksiBaru] = useState('');
+  const [fokus, setFokus] = useState(null); // _sid seksi yang baru ditambahkan: digulir ke layar & kolom namanya difokuskan
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pilihTanda, setPilihTanda] = useState({});
@@ -59,6 +60,22 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
   const ganti = (sid, baru) => setRows((p) => p.map((r) => (r._sid === sid ? { ...r, seksi: baru } : r)));
   const hapusSeksi = async (sid, nama) => { if (await tanya(`Hapus seksi "${String(nama || '').trim() || 'tanpa nama'}" beserta seluruh anggotanya?`, { ya: 'Hapus' })) setRows((p) => p.filter((r) => r._sid !== sid)); };
   const groups = useMemo(() => kelompokSid(rows), [rows]);
+
+  // Tombol "+ Seksi" selalu aktif: nama diketik dulu (atau dikosongkan = seksi kosong yang namanya diisi langsung di kartu barunya)
+  const tambahSeksi = () => {
+    const nama = seksiBaru.trim();
+    const sid = newId();
+    tambah(nama, 'Koordinator', sid);
+    setSeksiBaru('');
+    setFokus(sid);
+    setMsg(nama ? `Seksi “${nama}” ditambahkan di bagian bawah — klik “Simpan susunan panitia” agar tersimpan.` : 'Seksi baru ditambahkan di bagian bawah — isi namanya, lalu klik “Simpan susunan panitia”.');
+  };
+  useEffect(() => {
+    if (!fokus) return;
+    const el = document.getElementById(`seksi-${fokus}`);
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true }); }
+    setFokus(null);
+  }, [fokus, groups]);
 
   const simpan = async () => {
     setBusy(true);
@@ -85,7 +102,7 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
       {groups.map((g) => (
         <div key={g.sid} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2">
-            <input className="inp font-semibold" value={g.seksi} placeholder="Nama seksi" onChange={(e) => ganti(g.sid, e.target.value)} aria-label="Nama seksi" />
+            <input id={`seksi-${g.sid}`} className="inp font-semibold" value={g.seksi} placeholder="Nama seksi" onChange={(e) => ganti(g.sid, e.target.value)} aria-label="Nama seksi" />
             <button type="button" className="btn-light !text-red-600" onClick={() => hapusSeksi(g.sid, g.seksi)} aria-label="Hapus seksi"><Trash2 size={14} /></button>
           </div>
           {g.anggota.map((r) => (
@@ -99,8 +116,8 @@ export default function KegiatanPanitia({ k, profil, onSaved }) {
         </div>
       ))}
       <div className="flex gap-2">
-        <input className="inp" placeholder="Nama seksi baru, mis. Seksi Kebersihan" value={seksiBaru} onChange={(e) => setSeksiBaru(e.target.value)} />
-        <button type="button" className="btn-light whitespace-nowrap" disabled={!seksiBaru.trim()} onClick={() => { tambah(seksiBaru.trim(), 'Koordinator'); setSeksiBaru(''); }}><Plus size={14} /> Seksi</button>
+        <input className="inp" placeholder="Nama seksi baru, mis. Seksi Kebersihan" value={seksiBaru} onChange={(e) => setSeksiBaru(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); tambahSeksi(); } }} />
+        <button type="button" className="btn-light whitespace-nowrap" onClick={tambahSeksi}><Plus size={14} /> Tambah seksi</button>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={simpan} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan susunan panitia</button>
