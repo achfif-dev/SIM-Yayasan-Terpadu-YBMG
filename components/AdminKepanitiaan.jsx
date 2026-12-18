@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDoc, collection, doc, getDocs, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
-import { ArrowLeft, Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { getAuthInstance, getDb } from '../lib/firebase';
 import { isiLog, refLog } from '../lib/audit';
 import { deleteBukti } from '../lib/upload';
@@ -23,7 +23,7 @@ const WARNA = { Persiapan: 'bg-amber-100 text-amber-800', Berlangsung: 'bg-sky-1
 const TABS = [['info', 'Info & RAB'], ['panitia', 'Panitia'], ['rapat', 'Rapat'], ['kas', 'Kas'], ['laporan', 'Laporan']];
 
 function InfoRab({ k, onSaved }) {
-  const ambil = (x) => ({ nama: x.nama || '', jenis: x.jenis || 'Lainnya', tanggal: x.tanggal || '', tanggalSelesai: x.tanggalSelesai || '', lokasi: x.lokasi || '', status: x.status || 'Persiapan' });
+  const ambil = (x) => ({ nama: x.nama || '', jenis: x.jenis || 'Lainnya', tanggal: x.tanggal || '', tanggalSelesai: x.tanggalSelesai || '', lokasi: x.lokasi || '', keterangan: x.keterangan || '', status: x.status || 'Persiapan' });
   // Isian Info & RAB bertahan saat refresh (draf, per kegiatan)
   const draf = useDrafAwal(`kepanitiaan:info:${k.id}`);
   const [f, setF] = useState(() => (draf?.f ? { ...ambil(k), ...draf.f } : ambil(k)));
@@ -63,6 +63,7 @@ function InfoRab({ k, onSaved }) {
         <div><label className="mb-1 block text-sm font-medium">Tanggal</label><input type="date" className="inp" value={f.tanggal} onChange={(e) => set({ tanggal: e.target.value })} /></div>
         <div><label className="mb-1 block text-sm font-medium">Sampai tanggal (bila lebih dari sehari)</label><input type="date" className="inp" value={f.tanggalSelesai} onChange={(e) => set({ tanggalSelesai: e.target.value })} /></div>
         <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Lokasi</label><input className="inp" value={f.lokasi} onChange={(e) => set({ lokasi: e.target.value })} /></div>
+        <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Keterangan (opsional)</label><textarea className="inp" rows={2} value={f.keterangan} onChange={(e) => set({ keterangan: e.target.value })} /></div>
       </div>
       <div className="space-y-2">
         <h3 className="font-bold">Rencana anggaran biaya (RAB) per kategori</h3>
@@ -79,6 +80,61 @@ function InfoRab({ k, onSaved }) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button className="btn" disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan</button>
+        <span className="text-sm text-slate-500">{msg}</span>
+      </div>
+    </form>
+  );
+}
+
+// Kartu judul kegiatan yang bisa diedit langsung (nama, tanggal, lokasi, keterangan) tanpa pindah ke tab Info & RAB
+function KepalaKegiatan({ k, onSaved }) {
+  const ambil = (x) => ({ nama: x.nama || '', tanggal: x.tanggal || '', tanggalSelesai: x.tanggalSelesai || '', lokasi: x.lokasi || '', keterangan: x.keterangan || '' });
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState(() => ambil(k));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const set = (patch) => setF((p) => ({ ...p, ...patch }));
+  const buka = () => { setF(ambil(k)); setMsg(''); setEdit(true); };
+  const simpan = async (e) => {
+    e.preventDefault();
+    if (!f.nama.trim()) { setMsg('Nama kegiatan wajib diisi'); return; }
+    if (f.tanggalSelesai && f.tanggal && f.tanggalSelesai < f.tanggal) { setMsg('Tanggal selesai tidak boleh lebih awal dari tanggal mulai'); return; }
+    setBusy(true);
+    setMsg('');
+    try {
+      await updateDoc(doc(getDb(), 'panitia', k.id), { nama: f.nama.trim(), tanggal: f.tanggal, tanggalSelesai: f.tanggalSelesai, lokasi: f.lokasi.trim(), keterangan: f.keterangan.trim() });
+      await onSaved();
+      setEdit(false);
+    } catch (err) { setMsg(`Gagal: ${err.message}`); }
+    setBusy(false);
+  };
+  if (!edit) {
+    return (
+      <div className="rounded-2xl bg-white p-4 shadow-sm">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">{k.nama}</p>
+            <p className="text-sm text-slate-500">{[rentangTanggal(k.tanggal, k.tanggalSelesai), k.lokasi].filter(Boolean).join(' · ')}</p>
+            {k.keterangan && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{k.keterangan}</p>}
+            {k.rapatAsal && <p className="text-xs text-slate-500">Dibentuk dari notulen: {k.rapatAsal}</p>}
+          </div>
+          <button type="button" className="btn-light shrink-0" onClick={buka}><Pencil size={14} /> Edit</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={simpan} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Nama kegiatan</label><input className="inp" value={f.nama} onChange={(e) => set({ nama: e.target.value })} autoFocus /></div>
+        <div><label className="mb-1 block text-sm font-medium">Tanggal</label><input type="date" className="inp" value={f.tanggal} onChange={(e) => set({ tanggal: e.target.value })} /></div>
+        <div><label className="mb-1 block text-sm font-medium">Sampai tanggal (bila lebih dari sehari)</label><input type="date" className="inp" value={f.tanggalSelesai} onChange={(e) => set({ tanggalSelesai: e.target.value })} /></div>
+        <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Lokasi</label><input className="inp" value={f.lokasi} onChange={(e) => set({ lokasi: e.target.value })} /></div>
+        <div className="sm:col-span-2"><label className="mb-1 block text-sm font-medium">Keterangan (opsional)</label><textarea className="inp" rows={2} value={f.keterangan} onChange={(e) => set({ keterangan: e.target.value })} placeholder="mis. Pembicara, tema, catatan penting" /></div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan</button>
+        <button type="button" className="btn-light" onClick={() => setEdit(false)} disabled={busy}><X size={14} /> Batal</button>
         <span className="text-sm text-slate-500">{msg}</span>
       </div>
     </form>
@@ -131,11 +187,7 @@ function Detail({ k, profil, onBack, onChanged, onBukaNotulen, tabAwal = 'kas' }
         <button className="btn-light" onClick={onBack}><ArrowLeft size={14} /> Daftar kegiatan</button>
         <button className="btn-light ml-auto !text-red-600" onClick={hapus}><Trash2 size={14} /> Hapus kegiatan</button>
       </div>
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <p className="font-bold">{k.nama}</p>
-        <p className="text-sm text-slate-500">{[rentangTanggal(k.tanggal, k.tanggalSelesai), k.lokasi].filter(Boolean).join(' · ')}</p>
-        {k.rapatAsal && <p className="text-xs text-slate-500">Dibentuk dari notulen: {k.rapatAsal}</p>}
-      </div>
+      <KepalaKegiatan key={k.id} k={k} onSaved={onChanged} />
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-white p-1 shadow-sm">
         {TABS.map(([v, l]) => (
           <button key={v} onClick={() => setTab(v)} className={`flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${tab === v ? 'bg-brand-700 text-white' : 'hover:bg-slate-100'}`}>{l}</button>
@@ -231,6 +283,7 @@ export default function AdminKepanitiaan({ awalId = '', onBukaNotulen = () => {}
           <button key={x.id} onClick={() => setSel(x.id)} className="block w-full rounded-2xl bg-white p-4 text-left shadow-sm hover:bg-slate-50">
             <p className="flex items-center gap-2 font-semibold">{x.nama}<span className={`rounded-full px-2 py-0.5 text-xs ${WARNA[x.status] || WARNA.Persiapan}`}>{x.status || 'Persiapan'}</span>{x.publik && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">Tautan aktif</span>}{x.notulenAsalId && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">Dari notulen</span>}</p>
             <p className="text-sm text-slate-500">{[rentangTanggal(x.tanggal, x.tanggalSelesai), x.lokasi].filter(Boolean).join(' · ') || '—'}{x.rab?.length ? ` · RAB ${rupiah(x.rab.reduce((s, r) => s + num(r.jumlah), 0))}` : ''}</p>
+            {x.keterangan && <p className="truncate text-sm text-slate-500">{x.keterangan}</p>}
           </button>
         ))}
       </div>
