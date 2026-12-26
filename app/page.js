@@ -13,6 +13,7 @@ import LaporanKas from '../components/LaporanKas';
 import { susunLembaga } from '../lib/lembaga';
 import { BIDANG, gabungBidang, normBidang } from '../lib/bidang';
 import Konten from '../components/Konten';
+import { JadwalShalat, ProgramPublik } from '../components/ProgramJadwal';
 import AmaliyahDzikir from '../components/AmaliyahDzikir';
 import SocialIcons from '../components/SocialIcons';
 import { DEFAULT_TAMPILAN, HERO_PAD, applyTheme, heroPhotoStyle, heroSrc, isYa, mergeTampilan, socialLinks } from '../lib/tampilan';
@@ -191,7 +192,7 @@ export default function HomePage() {
   const tree = susunLembaga(institutions);
   const shown = filter === 'Semua' ? tree : tree.filter((x) => x.kategori === filter);
   const nav = [
-    ['Profil', '#profil', 'tampilProfil'], ['Lembaga', '#lembaga', 'tampilLembaga'], ['Berita', '#berita', 'tampilBerita'],
+    ['Profil', '#profil', 'tampilProfil'], ['Lembaga', '#lembaga', 'tampilLembaga'], ['Program', '#program', 'tampilProgram'], ['Jadwal Shalat', '#jadwal', 'tampilJadwal'], ['Berita', '#berita', 'tampilBerita'],
     ['Galeri', '#galeri', 'tampilGaleri'], ['Amaliyah & Dzikir', '#amaliyah', 'tampilAmaliyah'], ['Pengurus', '#pengurus', 'tampilPengurus'], ['Keuangan', '#keuangan', 'tampilKeuangan'], ['Kontak', '#kontak'],
   ].filter(([, , flag]) => !flag || isYa(tpl[flag])).map(([l, h]) => [l, h]);
   const left = tpl.heroRata === 'kiri';
@@ -208,14 +209,14 @@ export default function HomePage() {
               {profile.statusHukum && <span className="max-w-[16rem] truncate text-[0.7rem] font-normal text-slate-500 sm:max-w-md">{profile.statusHukum}</span>}
             </span>
           </a>
-          <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
+          <nav className="hidden items-center gap-4 text-sm font-medium lg:flex">
             {nav.map(([l, h]) => <a key={h} href={h} className="hover:text-brand-700">{l}</a>)}
             <Link href="/login" className="btn !py-1.5">Admin</Link>
           </nav>
-          <button className="md:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X /> : <Menu />}</button>
+          <button className="lg:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X /> : <Menu />}</button>
         </div>
         {open && (
-          <div className="space-y-2 border-t bg-white px-4 py-3 md:hidden">
+          <div className="space-y-2 border-t bg-white px-4 py-3 lg:hidden">
             {nav.map(([l, h]) => <a key={h} href={h} onClick={() => setOpen(false)} className="block py-1">{l}</a>)}
             <Link href="/login" className="btn w-full">Admin</Link>
           </div>
@@ -304,6 +305,10 @@ export default function HomePage() {
         </div>
       </section>
       )}
+
+      {isYa(tpl.tampilProgram) && <ProgramPublik institutions={institutions} />}
+
+      {isYa(tpl.tampilJadwal) && <JadwalShalat />}
 
       <Konten namaYayasan={profile.namaYayasan} statusHukum={profile.statusHukum} institutions={institutions} showBerita={isYa(tpl.tampilBerita)} showGaleri={isYa(tpl.tampilGaleri)} />
 

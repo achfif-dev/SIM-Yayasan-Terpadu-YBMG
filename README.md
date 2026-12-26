@@ -241,3 +241,7 @@ Admin → Surat dan Admin → Undangan punya pilihan **Jenis huruf** (Arial/Helv
 - **Lembaga/masjid induk** (opsional) memberi logo dan alamat/telepon sekretariat; bila kosong dipakai data yayasan. Teks kotak sekretariat bisa diketik sendiri.
 - Berlaku untuk PDF, Word, dan teks WhatsApp. Undangan lama yang memakai kop panitia tidak berubah.
 - **Wajib**: tempel ulang `firestore.rules` ke Firestore → Rules → Publish (jenis kop `panitia` ditambahkan pada aturan surat); tanpa ini surat berkop panitia ditolak saat disimpan.
+
+## Program, jadwal Jumat, dan imam rawatib
+- Admin → **Program Yayasan & Unit**, **Jadwal Jumat** (ada giliran otomatis), **Imam Rawatib**. Semuanya tampil publik di beranda dan bisa dimatikan di tab Tampilan.
+- Setelah memasang pembaruan, tempel ulang `firestore.rules` ke Firebase Console lalu Publish.

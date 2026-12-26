@@ -20,6 +20,8 @@ import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
 import AdminSurat from '../../components/AdminSurat';
 import AdminAset from '../../components/AdminAset';
+import GiliranJumat from '../../components/GiliranJumat';
+import { HARI_PEKAN, JENIS_PROGRAM, MASJID_UTAMA, STATUS_PROGRAM, WAKTU, tanggalPanjang, validasiJumat, validasiRawatib } from '../../lib/jadwal';
 import { KATEGORI_AMAL } from '../../lib/amaliyah';
 import { pdfAman } from '../../lib/pengumuman';
 import { uploadImage, uploadPdf, pdfAktif, PDF_MAKS_MB, deleteBukti } from '../../lib/upload';
@@ -158,6 +160,49 @@ const GAL_FIELDS = [
   { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
   { name: 'lembaga', label: LEMBAGA_LABEL, type: 'lembaga' },
 ];
+
+const MASJID_LABEL = 'Masjid / Musholla (kosongkan = masjid utama)';
+const PRG_FIELDS = [
+  { name: 'judul', label: 'Nama Program / Kegiatan', required: true },
+  { name: 'jenis', label: 'Jenis', type: 'select', options: JENIS_PROGRAM },
+  { name: 'lembaga', label: 'Unit / Sub Unit pelaksana (kosongkan = tingkat yayasan)', type: 'lembaga', kosong: 'Yayasan' },
+  { name: 'status', label: 'Status', type: 'select', options: STATUS_PROGRAM },
+  { name: 'periode', label: 'Periode (mis. 2026/2027)' },
+  { name: 'jadwal', label: 'Waktu pelaksanaan (mis. Setiap Ahad pagi)' },
+  { name: 'sasaran', label: 'Sasaran' },
+  { name: 'penanggungJawab', label: 'Penanggung Jawab' },
+  { name: 'deskripsi', label: 'Deskripsi', type: 'textarea' },
+  { name: 'urutan', label: 'Nomor Urut Tampil', type: 'number' },
+  { name: 'tampil', label: 'Tampilkan di beranda', type: 'select', options: ['Ya', 'Tidak'] },
+];
+const JMT_FIELDS = [
+  { name: 'tanggal', label: 'Tanggal (hari Jumat)', type: 'date', required: true },
+  { name: 'lembaga', label: MASJID_LABEL, type: 'lembaga', kosong: MASJID_UTAMA },
+  { name: 'khatib', label: 'Khatib', required: true },
+  { name: 'imam', label: 'Imam', required: true },
+  { name: 'muadzin', label: 'Muadzin', required: true },
+  { name: 'tema', label: 'Tema khutbah (opsional)' },
+  { name: 'catatan', label: 'Catatan / petugas pengganti (tampil publik)', type: 'textarea', rows: 2 },
+];
+const RWT_FIELDS = [
+  { name: 'waktu', label: 'Waktu shalat', type: 'select', options: WAKTU },
+  { name: 'lembaga', label: MASJID_LABEL, type: 'lembaga', kosong: MASJID_UTAMA },
+  { name: 'imam', label: 'Imam', required: true },
+  { name: 'badal', label: 'Badal (pengganti)' },
+  { name: 'hari', label: 'Hari bertugas (tidak dipilih = setiap hari)', type: 'checks', init: [], options: HARI_PEKAN.map(([value, label]) => ({ value, label })) },
+];
+const byWaktu = (a, b) => WAKTU.indexOf(a.waktu) - WAKTU.indexOf(b.waktu);
+
+function JumatTab() {
+  const [versi, setVersi] = useState(0); // muat ulang daftar setelah giliran otomatis dibuat
+  return (
+    <>
+      <GiliranJumat onSelesai={() => setVersi((v) => v + 1)} />
+      <CrudTab key={versi} col="jadwal_jumat" fields={JMT_FIELDS} sort={byTanggal} validate={(f, id, list) => validasiJumat(f, list, id)}
+        renderItem={(j) => (<><p className="font-semibold">{tanggalPanjang(j.tanggal)} · {j.lembaga || MASJID_UTAMA}</p><p className="text-slate-500">Khatib: {j.khatib} · Imam: {j.imam} · Muadzin: {j.muadzin}</p></>)} />
+    </>
+  );
+}
 
 const byUrutan = (a, b) => (a.urutan || 0) - (b.urutan || 0)
   || String(a.namaLembaga || a.nama || '').localeCompare(String(b.namaLembaga || b.nama || ''));
@@ -910,6 +955,9 @@ const TABS = [
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'surat', label: 'Surat', icon: ScrollText, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan', izin: 'kas' },
+  { id: 'program', label: 'Program Yayasan & Unit', icon: ClipboardList, grup: 'konten', izin: 'konten' },
+  { id: 'jumat', label: 'Jadwal Jumat', icon: CalendarDays, grup: 'konten', izin: 'konten' },
+  { id: 'rawatib', label: 'Imam Rawatib', icon: Users, grup: 'konten', izin: 'konten' },
   { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten', izin: 'konten' },
   { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten', izin: 'konten' },
   { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten', izin: 'konten' },
@@ -1073,6 +1121,15 @@ export default function AdminPage() {
         {tab === 'surat' && <AdminSurat />}
         {tab === 'aset' && <AdminAset isOwner={isOwnerEmail(user?.email)} />}
         {tab === 'donatur' && <AdminDonatur />}
+        {tab === 'program' && (
+          <CrudTab col="programs" fields={PRG_FIELDS} sort={byUrutan} numberFields={['urutan']}
+            renderItem={(p) => (<><p className="font-semibold">{p.tampil === 'Tidak' && '🚫 '}{p.judul}</p><p className="truncate text-slate-500">{p.jenis} · {p.lembaga || 'Yayasan'} · {p.status}</p></>)} />
+        )}
+        {tab === 'jumat' && <JumatTab />}
+        {tab === 'rawatib' && (
+          <CrudTab col="jadwal_rawatib" fields={RWT_FIELDS} sort={byWaktu} validate={(f, id, list) => validasiRawatib(f, list, id)}
+            renderItem={(r) => (<><p className="font-semibold">{r.waktu} · {r.imam}</p><p className="text-slate-500">{r.lembaga || MASJID_UTAMA} · {r.hari?.length ? HARI_PEKAN.filter(([v]) => r.hari.includes(v)).map(([, l]) => l).join(', ') : 'Setiap hari'}{r.badal ? ` · Badal: ${r.badal}` : ''}</p></>)} />
+        )}
         {tab === 'berita' && (
           <CrudTab col="announcements" fields={ANN_FIELDS} sort={byTanggal}
             renderItem={(a) => (<><p className="font-semibold">{a.sematkan === 'Ya' && '📌 '}{a.judul}</p><p className="truncate text-slate-500">{a.tanggal} · {a.lembaga || 'Umum'}</p><div className="mt-1"><BagikanPengumuman pengumuman={a} kecil /></div></>)} />

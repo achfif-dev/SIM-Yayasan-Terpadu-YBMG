@@ -117,6 +117,9 @@ service cloud.firestore {
     match /events/{id}        { allow read: if true; allow write: if isKonten(); }
     match /gallery/{id}       { allow read: if true; allow write: if isKonten(); }
     match /amaliyah/{id}      { allow read: if true; allow write: if isKonten(); }
+    match /programs/{id}      { allow read: if true; allow write: if isKonten(); }
+    match /jadwal_jumat/{id}  { allow read: if true; allow write: if isKonten(); }
+    match /jadwal_rawatib/{id} { allow read: if true; allow write: if isKonten(); }
 
     // Daftar admin tambahan: tiap orang hanya boleh membaca dokumennya sendiri (untuk cek akses saat login);
     // melihat seluruh daftar dan menambah/mencabut admin hanya untuk pemilik.
