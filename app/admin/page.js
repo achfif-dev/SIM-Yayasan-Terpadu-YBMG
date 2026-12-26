@@ -6,7 +6,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
-import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, Repeat, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen, ScrollText } from 'lucide-react';
+import { Building2, Landmark, Users, Wallet, LogOut, Loader2, Pencil, Trash2, Plus, Upload, Home, Paperclip, Megaphone, CalendarDays, Image as ImageIcon, BarChart3, ClipboardList, HeartHandshake, Palette, RotateCcw, ShieldCheck, DatabaseBackup, Menu, X, Mail, PenTool, FileText, BookOpen, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { getAuthInstance, getDb } from '../../lib/firebase';
 import { cekAdmin, isOwnerEmail, peranAdmin } from '../../lib/admin';
@@ -20,8 +20,10 @@ import AdminDonatur from '../../components/AdminDonatur';
 import AdminUndangan from '../../components/AdminUndangan';
 import AdminSurat from '../../components/AdminSurat';
 import AdminAset from '../../components/AdminAset';
+import { bagiBatch } from '../../lib/cadangan';
+import MigrasiProgram from '../../components/MigrasiProgram';
 import GiliranJumat from '../../components/GiliranJumat';
-import { HARI_PEKAN, JENIS_PROGRAM, MASJID_UTAMA, STATUS_PROGRAM, WAKTU, tanggalPanjang, validasiJumat, validasiRawatib } from '../../lib/jadwal';
+import { HARI_PEKAN, JENIS_PROGRAM, MASJID_UTAMA, STATUS_PROGRAM, WAKTU, tanggalPanjang, validasiJumat, validasiRawatib, lembagaDariProgram, perluSinkron, tertaut, SIKLUS } from '../../lib/jadwal';
 import { KATEGORI_AMAL } from '../../lib/amaliyah';
 import { pdfAman } from '../../lib/pengumuman';
 import { uploadImage, uploadPdf, pdfAktif, PDF_MAKS_MB, deleteBukti } from '../../lib/upload';
@@ -110,6 +112,7 @@ const AMAL_FIELDS = [
 const validasiAmal = (f) => (pdfAman(f.pdfUrl) ? '' : 'Unggah berkas PDF dulu (tombol Upload PDF) dan tunggu sampai selesai');
 const EVT_FIELDS = [
   { name: 'judul', label: 'Nama Kegiatan', required: true },
+  { name: 'programId', label: 'Bagian dari Program (opsional; unit pelaksana mengikuti program)', type: 'program' },
   { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
   { name: 'jamMulai', label: 'Jam Mulai', type: 'time' },
   { name: 'jamSelesai', label: 'Jam Selesai', type: 'time' },
@@ -134,6 +137,7 @@ const HIJRI = ADA('hijriah_bulanan', 'hijriah_tahunan', ...HIJRI_N);
 // `when` = field hanya tampil bila fungsi mengembalikan true (lihat FormFields)
 const RTN_FIELDS = [
   { name: 'judul', label: 'Nama Kegiatan Rutin', required: true },
+  { name: 'programId', label: 'Bagian dari Program (opsional; unit pelaksana mengikuti program)', type: 'program' },
   { name: 'frekuensi', label: 'Pengulangan', type: 'select', options: FREKUENSI },
   { name: 'hari', label: 'Hari pelaksanaan', type: 'checks', options: HARI_OPS, init: [], when: ADA('mingguan') },
   { name: 'pekanKe', label: 'Pekan ke-', type: 'select', options: PEKAN_OPS, when: ADA('bulanan_pekan') },
@@ -166,6 +170,7 @@ const PRG_FIELDS = [
   { name: 'judul', label: 'Nama Program / Kegiatan', required: true },
   { name: 'jenis', label: 'Jenis', type: 'select', options: JENIS_PROGRAM },
   { name: 'lembaga', label: 'Unit / Sub Unit pelaksana (kosongkan = tingkat yayasan)', type: 'lembaga', kosong: 'Yayasan' },
+  { name: 'siklus', label: 'Siklus program', type: 'select', options: [{ value: '', label: 'Belum ditentukan' }, ...SIKLUS.map((s) => ({ value: s, label: s }))] },
   { name: 'status', label: 'Status', type: 'select', options: STATUS_PROGRAM },
   { name: 'periode', label: 'Periode (mis. 2026/2027)' },
   { name: 'jadwal', label: 'Waktu pelaksanaan (mis. Setiap Ahad pagi)' },
@@ -200,6 +205,96 @@ function JumatTab() {
       <GiliranJumat onSelesai={() => setVersi((v) => v + 1)} />
       <CrudTab key={versi} col="jadwal_jumat" fields={JMT_FIELDS} sort={byTanggal} validate={(f, id, list) => validasiJumat(f, list, id)}
         renderItem={(j) => (<><p className="font-semibold">{tanggalPanjang(j.tanggal)} · {j.lembaga || MASJID_UTAMA}</p><p className="text-slate-500">Khatib: {j.khatib} · Imam: {j.imam} · Muadzin: {j.muadzin}</p></>)} />
+    </>
+  );
+}
+
+function ProgramTab() {
+  const [sub, setSub] = useState('program');
+  const [programs, setPrograms] = useState(null);
+  const [terkait, setTerkait] = useState(null); // { events, routine_events }; null = belum dimuat
+  const [msg, setMsg] = useState('');
+  const [siklus, setSiklus] = useState('Semua');
+  const [versi, setVersi] = useState(0); // muat ulang daftar setelah migrasi
+
+  const ambil = async (nama) => (await getDocs(collection(getDb(), nama))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const muat = useCallback(async () => {
+    try {
+      const [p, events, routine_events] = await Promise.all(['programs', 'events', 'routine_events'].map(ambil));
+      setPrograms(p); setTerkait({ events, routine_events });
+    } catch (err) { setMsg('Gagal memuat data program: ' + err.message); }
+  }, []);
+  useEffect(() => { muat(); }, [muat, sub]);
+
+  // Setelah program disimpan: samakan unit pelaksana pada kegiatan & rutin yang terhubung
+  const sinkron = async (daftar) => {
+    setPrograms(daftar);
+    try {
+      const ubah = [];
+      for (const nama of ['events', 'routine_events']) {
+        perluSinkron(daftar, await ambil(nama)).forEach((x) => ubah.push({ nama, ...x }));
+      }
+      for (const grup of bagiBatch(ubah.map((x) => [x]), 400)) {
+        const b = writeBatch(getDb());
+        grup.forEach((x) => b.update(doc(getDb(), x.nama, x.id), { lembaga: x.lembaga, updatedAt: serverTimestamp(), updatedBy: uidSaya() }));
+        await b.commit();
+      }
+      if (ubah.length) { clearCache(); setMsg(`${ubah.length} kegiatan/rutin ikut disesuaikan ✓`); }
+      await muat();
+    } catch (err) { setMsg('Program tersimpan, tetapi sinkronisasi gagal: ' + err.message + '. Simpan ulang untuk mencoba lagi.'); }
+  };
+
+  const cegahHapus = (p) => {
+    if (!terkait) return 'Data kegiatan belum selesai dimuat, coba lagi sebentar.';
+    const n = tertaut(p.id, terkait.events).length + tertaut(p.id, terkait.routine_events).length;
+    return n ? `"${p.judul}" masih terhubung dengan ${n} kegiatan/rutin. Lepaskan dulu keterkaitannya.` : '';
+  };
+  const namaProgram = (id) => programs?.find((p) => p.id === id)?.judul;
+  const siapkan = (d) => lembagaDariProgram(d, programs || []);
+  const tandaProgram = (id) => (namaProgram(id) ? <p className="text-xs font-semibold text-brand-700">Program: {namaProgram(id)}</p> : null);
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Jenis data">
+        {[['program', 'Program'], ['kegiatan', 'Kegiatan'], ['rutin', 'Rutin']].map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={sub === id} className={sub === id ? 'btn' : 'btn-light'} onClick={() => setSub(id)}>{label}</button>
+        ))}
+      </div>
+      {msg && <p className="text-sm text-slate-600">{msg}</p>}
+      {sub === 'program' && (
+        <>
+        <MigrasiProgram onSelesai={() => { setVersi((v) => v + 1); muat(); }} />
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Saring menurut siklus">
+          {['Semua', ...SIKLUS, 'Belum ditentukan'].map((s) => (
+            <button key={s} type="button" aria-pressed={siklus === s} className={siklus === s ? 'btn' : 'btn-light'} onClick={() => setSiklus(s)}>{s}</button>
+          ))}
+        </div>
+        <CrudTab key={versi} col="programs" fields={PRG_FIELDS} sort={byUrutan} numberFields={['urutan']} onSaved={sinkron} cegahHapus={cegahHapus}
+          saring={siklus === 'Semua' ? undefined : (p) => (p.siklus || 'Belum ditentukan') === siklus}
+          renderItem={(p) => (<><p className="font-semibold">{p.tampil === 'Tidak' && '🚫 '}{p.judul}</p><p className="truncate text-slate-500">{p.jenis}{p.siklus ? ` ${p.siklus}` : ''} · {p.lembaga || 'Yayasan'} · {p.status}</p>
+            {terkait && <p className="text-xs text-slate-500">{tertaut(p.id, terkait.events).length} kegiatan · {tertaut(p.id, terkait.routine_events).length} rutin</p>}</>)} />
+        </>
+      )}
+      {sub === 'kegiatan' && (programs ? (
+        <CrudTab col="events" fields={EVT_FIELDS} sort={byTanggalAsc} siapkan={siapkan}
+          renderItem={(e) => (<><p className="font-semibold">{e.judul}</p>{tandaProgram(e.programId)}<p className="truncate text-slate-500">{e.tanggal}{e.jamMulai ? ` · ${e.jamMulai}` : ''} · {e.lembaga || 'Umum'}{e.lokasi ? ` · ${e.lokasi}` : ''}</p>{e.gambarUrl && <img src={e.gambarUrl} alt="" className="mt-1 h-12 w-20 rounded object-cover" />}</>)} />
+      ) : <p className="text-sm text-slate-500">Memuat…</p>)}
+      {sub === 'rutin' && (programs ? (
+        <>
+          <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">
+            Isi aturan pengulangan <b>sekali saja</b> (mis. “Setiap Jumat”, “Tiap 10 Muharram”). Libur sesekali atau selama Ramadan dicatat di kolom pengecualian; beranda menghitung tanggal berikutnya otomatis.
+          </p>
+          <CrudTab col="routine_events" fields={RTN_FIELDS} sort={byJudul} numberFields={['tanggal']} validate={validasiRutin} siapkan={siapkan}
+            renderItem={(r) => {
+              const nx = berikutnya(r, toStr(new Date()));
+              return (<>
+                <p className="font-semibold">{r.aktif === 'Tidak' && '🚫 '}{r.judul} <span className="text-xs font-normal text-brand-700">({polaTeks(r)})</span></p>
+                {tandaProgram(r.programId)}
+                <p className="truncate text-slate-500">{r.jamMulai ? `${r.jamMulai} · ` : ''}{r.lembaga || 'Umum'}{r.lokasi ? ` · ${r.lokasi}` : ''} · {nx ? `berikutnya ${nx}` : 'sudah berakhir / belum dimulai'}{pengecualianTeks(r) ? ` · ${pengecualianTeks(r)}` : ''}</p>
+              </>);
+            }} />
+        </>
+      ) : <p className="text-sm text-slate-500">Memuat…</p>)}
     </>
   );
 }
@@ -249,10 +344,27 @@ function IndukSelect({ value, onChange }) {
   );
 }
 
+function ProgramSelect({ value, onChange }) {
+  const [opts, setOpts] = useState([]);
+  useEffect(() => {
+    getDocs(collection(getDb(), 'programs'))
+      .then((s) => setOpts(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byJudul)))
+      .catch(() => {});
+  }, []);
+  return (
+    <select className="inp" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Tanpa program</option>
+      {opts.map((p) => <option key={p.id} value={p.id}>{p.judul} ({p.lembaga || 'Yayasan'})</option>)}
+      {value && !opts.some((p) => p.id === value) && <option value={value}>(program tidak ditemukan)</option>}
+    </select>
+  );
+}
+
 function Field({ f, value, onChange }) {
   const [up, setUp] = useState(false);
   const base = { value: value ?? '', required: f.required };
   if (f.type === 'lembaga') return <LembagaSelect value={value} onChange={onChange} kosong={f.kosong} />;
+  if (f.type === 'program') return <ProgramSelect value={value} onChange={onChange} />;
   if (f.type === 'induk') return <IndukSelect value={value} onChange={onChange} />;
   if (f.type === 'textarea') return <textarea rows={f.rows || 3} className="inp" {...base} onChange={(e) => onChange(e.target.value)} />;
   if (f.type === 'select') {
@@ -663,7 +775,7 @@ function GaleriTab() {
   );
 }
 
-function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, onSaved, audit = false, validate, susun, siapkan, cegahHapus }) {
+function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, onSaved, audit = false, validate, susun, siapkan, cegahHapus, saring }) {
   // Draf: isian form + data yang sedang diedit bertahan saat refresh (kunci per koleksi).
   const kunciDraf = `crud:${col}`;
   const draf = useDrafAwal(kunciDraf);
@@ -839,7 +951,7 @@ function CrudTab({ col, fields, sort, renderItem, numberFields = [], onItems, on
       </form>
       <div className="divide-y rounded-2xl bg-white shadow-sm">
         {items.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Belum ada data.</p>}
-        {items.map((it) => (
+        {(saring ? items.filter(saring) : items).map((it) => (
           <div key={it.id} className="flex items-center justify-between gap-3 p-4">
             <div className="min-w-0 flex-1 text-sm">{renderItem(it)}</div>
             <div className="flex shrink-0 gap-2">
@@ -955,13 +1067,11 @@ const TABS = [
   { id: 'undangan', label: 'Undangan', icon: Mail, grup: 'konten' },
   { id: 'surat', label: 'Surat', icon: ScrollText, grup: 'konten' },
   { id: 'donatur', label: 'Donatur', icon: HeartHandshake, grup: 'keuangan', izin: 'kas' },
-  { id: 'program', label: 'Program Yayasan & Unit', icon: ClipboardList, grup: 'konten', izin: 'konten' },
+  { id: 'program', label: 'Program & Kegiatan', icon: ClipboardList, grup: 'konten', izin: 'konten' },
   { id: 'jumat', label: 'Jadwal Jumat', icon: CalendarDays, grup: 'konten', izin: 'konten' },
   { id: 'rawatib', label: 'Imam Rawatib', icon: Users, grup: 'konten', izin: 'konten' },
   { id: 'berita', label: 'Berita', icon: Megaphone, grup: 'konten', izin: 'konten' },
   { id: 'amaliyah', label: 'Amaliyah & Dzikir', icon: BookOpen, grup: 'konten', izin: 'konten' },
-  { id: 'kegiatan', label: 'Kegiatan', icon: CalendarDays, grup: 'konten', izin: 'konten' },
-  { id: 'rutin', label: 'Rutin', icon: Repeat, grup: 'konten', izin: 'konten' },
   { id: 'galeri', label: 'Galeri', icon: ImageIcon, grup: 'konten', izin: 'konten' },
   { id: 'cadangan', label: 'Cadangan', icon: DatabaseBackup, grup: 'sistem' },
   { id: 'admin', label: 'Admin', icon: ShieldCheck, grup: 'sistem', pemilik: true }, // hanya pemilik
@@ -1121,10 +1231,7 @@ export default function AdminPage() {
         {tab === 'surat' && <AdminSurat />}
         {tab === 'aset' && <AdminAset isOwner={isOwnerEmail(user?.email)} />}
         {tab === 'donatur' && <AdminDonatur />}
-        {tab === 'program' && (
-          <CrudTab col="programs" fields={PRG_FIELDS} sort={byUrutan} numberFields={['urutan']}
-            renderItem={(p) => (<><p className="font-semibold">{p.tampil === 'Tidak' && '🚫 '}{p.judul}</p><p className="truncate text-slate-500">{p.jenis} · {p.lembaga || 'Yayasan'} · {p.status}</p></>)} />
-        )}
+        {tab === 'program' && <ProgramTab />}
         {tab === 'jumat' && <JumatTab />}
         {tab === 'rawatib' && (
           <CrudTab col="jadwal_rawatib" fields={RWT_FIELDS} sort={byWaktu} validate={(f, id, list) => validasiRawatib(f, list, id)}
@@ -1141,25 +1248,6 @@ export default function AdminPage() {
             </p>
             <CrudTab col="amaliyah" fields={AMAL_FIELDS} sort={byUrutan} numberFields={['urutan']} validate={validasiAmal}
               renderItem={(a) => (<><p className="font-semibold">{a.tampil === 'Tidak' && '🚫 '}{a.judul}</p><p className="truncate text-slate-500">{a.kategori || 'Lainnya'}{a.urutan ? ` · urutan ${a.urutan}` : ''}</p>{pdfAman(a.pdfUrl) && <a href={pdfAman(a.pdfUrl)} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-brand-700 hover:underline">Lihat PDF</a>}</>)} />
-          </>
-        )}
-        {tab === 'kegiatan' && (
-          <CrudTab col="events" fields={EVT_FIELDS} sort={byTanggalAsc}
-            renderItem={(e) => (<><p className="font-semibold">{e.judul}</p><p className="truncate text-slate-500">{e.tanggal}{e.jamMulai ? ` · ${e.jamMulai}` : ''} · {e.lembaga || 'Umum'}{e.lokasi ? ` · ${e.lokasi}` : ''}</p>{e.gambarUrl && <img src={e.gambarUrl} alt="" className="mt-1 h-12 w-20 rounded object-cover" />}</>)} />
-        )}
-        {tab === 'rutin' && (
-          <>
-            <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900">
-              Isi aturan pengulangan <b>sekali saja</b> (mis. “Setiap Jumat”, “Setiap tanggal 1”, “Tiap 10 Muharram”). Libur sesekali atau selama Ramadan cukup dicatat di kolom pengecualian. Beranda menghitung tanggal berikutnya otomatis, jadi tidak perlu membuat kegiatan baru tiap pekan/bulan/tahun.
-            </p>
-            <CrudTab col="routine_events" fields={RTN_FIELDS} sort={byJudul} numberFields={['tanggal']} validate={validasiRutin}
-              renderItem={(r) => {
-                const nx = berikutnya(r, toStr(new Date()));
-                return (<>
-                  <p className="font-semibold">{r.aktif === 'Tidak' && '🚫 '}{r.judul} <span className="text-xs font-normal text-brand-700">({polaTeks(r)})</span></p>
-                  <p className="truncate text-slate-500">{r.jamMulai ? `${r.jamMulai} · ` : ''}{r.lembaga || 'Umum'}{r.lokasi ? ` · ${r.lokasi}` : ''} · {nx ? `berikutnya ${nx}` : 'sudah berakhir / belum dimulai'}{pengecualianTeks(r) ? ` · ${pengecualianTeks(r)}` : ''}</p>
-                </>);
-              }} />
           </>
         )}
         {tab === 'cadangan' && <AdminCadangan isOwner={isOwnerEmail(user?.email)} />}

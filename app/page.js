@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import {
   Landmark, Heart, HeartHandshake, Building2, Phone, Mail, MapPin,
-  Wallet, Users, Menu, X, Star, ArrowDownCircle, ArrowUpCircle, Loader2,
+  Wallet, Users, Menu, X, Star, ChevronDown, ArrowDownCircle, ArrowUpCircle, Loader2,
 } from 'lucide-react';
 import { getDb } from '../lib/firebase';
 import LaporanKas from '../components/LaporanKas';
@@ -191,10 +191,14 @@ export default function HomePage() {
   // lembaga utama beserta sub unitnya (sub unit tampil di dalam kartu induk)
   const tree = susunLembaga(institutions);
   const shown = filter === 'Semua' ? tree : tree.filter((x) => x.kategori === filter);
+  // Menu atas dikelompokkan; item tersembunyi dibuang, dan kelompok berisi satu item tampil sebagai tautan biasa
   const nav = [
-    ['Profil', '#profil', 'tampilProfil'], ['Lembaga', '#lembaga', 'tampilLembaga'], ['Program', '#program', 'tampilProgram'], ['Jadwal Shalat', '#jadwal', 'tampilJadwal'], ['Berita', '#berita', 'tampilBerita'],
-    ['Galeri', '#galeri', 'tampilGaleri'], ['Amaliyah & Dzikir', '#amaliyah', 'tampilAmaliyah'], ['Pengurus', '#pengurus', 'tampilPengurus'], ['Keuangan', '#keuangan', 'tampilKeuangan'], ['Kontak', '#kontak'],
-  ].filter(([, , flag]) => !flag || isYa(tpl[flag])).map(([l, h]) => [l, h]);
+    ['Tentang', [['Profil', '#profil', 'tampilProfil'], ['Lembaga', '#lembaga', 'tampilLembaga'], ['Pengurus', '#pengurus', 'tampilPengurus']]],
+    ['Kegiatan', [['Program & Agenda', '#program', 'tampilProgram'], ['Jadwal Shalat', '#jadwal', 'tampilJadwal'], ['Amaliyah & Dzikir', '#amaliyah', 'tampilAmaliyah']]],
+    ['Kabar', [['Berita', '#berita', 'tampilBerita'], ['Galeri', '#galeri', 'tampilGaleri']]],
+    ['Keuangan', [['Keuangan', '#keuangan', 'tampilKeuangan']]],
+    ['Kontak', [['Kontak', '#kontak']]],
+  ].map(([judul, items]) => [judul, items.filter(([, , flag]) => !flag || isYa(tpl[flag]))]).filter(([, items]) => items.length);
   const left = tpl.heroRata === 'kiri';
   const hasSocial = socialLinks(tpl).length > 0;
 
@@ -209,15 +213,29 @@ export default function HomePage() {
               {profile.statusHukum && <span className="max-w-[16rem] truncate text-[0.7rem] font-normal text-slate-500 sm:max-w-md">{profile.statusHukum}</span>}
             </span>
           </a>
-          <nav className="hidden items-center gap-4 text-sm font-medium lg:flex">
-            {nav.map(([l, h]) => <a key={h} href={h} className="hover:text-brand-700">{l}</a>)}
+          <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
+            {nav.map(([judul, items]) => (items.length === 1 ? (
+              <a key={judul} href={items[0][1]} className="hover:text-brand-700">{items[0][0]}</a>
+            ) : (
+              <div key={judul} className="group relative" onKeyDown={(e) => { if (e.key === 'Escape') document.activeElement?.blur(); }}>
+                <button type="button" aria-haspopup="true" className="flex items-center gap-1 py-2 hover:text-brand-700">{judul} <ChevronDown size={14} /></button>
+                <div className="invisible absolute left-0 top-full min-w-48 rounded-lg border bg-white py-1 shadow-lg group-focus-within:visible group-hover:visible">
+                  {items.map(([l, h]) => <a key={h} href={h} onClick={(e) => e.currentTarget.blur()} className="block whitespace-nowrap px-4 py-2 hover:bg-brand-50 hover:text-brand-700">{l}</a>)}
+                </div>
+              </div>
+            )))}
             <Link href="/login" className="btn !py-1.5">Admin</Link>
           </nav>
-          <button className="lg:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X /> : <Menu />}</button>
+          <button className="md:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X /> : <Menu />}</button>
         </div>
         {open && (
-          <div className="space-y-2 border-t bg-white px-4 py-3 lg:hidden">
-            {nav.map(([l, h]) => <a key={h} href={h} onClick={() => setOpen(false)} className="block py-1">{l}</a>)}
+          <div className="max-h-[75vh] space-y-3 overflow-y-auto border-t bg-white px-4 py-3 md:hidden">
+            {nav.map(([judul, items]) => (
+              <div key={judul}>
+                {items.length > 1 && <p className="text-xs font-semibold text-slate-500">{judul}</p>}
+                {items.map(([l, h]) => <a key={h} href={h} onClick={() => setOpen(false)} className={`block py-1.5 ${items.length > 1 ? 'pl-3' : ''}`}>{l}</a>)}
+              </div>
+            ))}
             <Link href="/login" className="btn w-full">Admin</Link>
           </div>
         )}

@@ -5,8 +5,8 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getDb } from '../lib/firebase';
 import { CACHE_TTL, cached, useInView } from '../lib/hemat';
 import { opsiLembaga } from '../lib/lembaga';
-import { toStr } from '../lib/rutin';
-import { MASJID_UTAMA, jumatMendatang, kelompokProgram, susunRawatib, tanggalPanjang } from '../lib/jadwal';
+import { berikutnya, polaTeks, toStr } from '../lib/rutin';
+import { MASJID_UTAMA, jumatMendatang, kelompokProgram, susunRawatib, tanggalPanjang, tertaut, SIKLUS } from '../lib/jadwal';
 
 const baca = async (q) => (await getDocs(q)).docs.map((d) => {
   const { createdAt, updatedAt, ...isi } = d.data();
@@ -27,11 +27,36 @@ function useData(key, fetcher) {
 }
 
 export function ProgramPublik({ institutions }) {
-  const { ref, data, status } = useData('program-v1', () => baca(collection(getDb(), 'programs')));
-  const grup = data ? kelompokProgram(data, opsiLembaga(institutions)) : [];
+  const { ref, data, status } = useData('program-v2', async () => {
+    const db = getDb();
+    const [programs, events, rutin] = await Promise.all([
+      baca(collection(db, 'programs')),
+      baca(query(collection(db, 'events'), where('tanggal', '>=', toStr(new Date())))),
+      baca(collection(db, 'routine_events')),
+    ]);
+    return { programs, events, rutin };
+  });
+  const [siklus, setSiklus] = useState('Semua');
+  const pilihan = SIKLUS.filter((s) => data?.programs.some((p) => p.siklus === s && p.tampil !== 'Tidak'));
+  const grup = data ? kelompokProgram(data.programs.filter((p) => siklus === 'Semua' || p.siklus === siklus), opsiLembaga(institutions)) : [];
+  const hariIni = toStr(new Date());
+  const agenda = (id) => [
+    ...tertaut(id, data.rutin).filter((r) => r.aktif !== 'Tidak' && berikutnya(r, hariIni))
+      .map((r) => ({ id: r.id, judul: r.judul, ket: `${polaTeks(r)}, berikutnya ${tanggalPanjang(berikutnya(r, hariIni))}` })),
+    ...tertaut(id, data.events).filter((e) => e.tanggal >= hariIni).sort((a, b) => a.tanggal.localeCompare(b.tanggal))
+      .map((e) => ({ id: e.id, judul: e.judul, ket: tanggalPanjang(e.tanggal) })),
+  ];
   return (
     <section id="program" ref={ref} className="mx-auto max-w-content px-4 py-16">
       <h2 className="text-center text-2xl font-bold">Program dan Kegiatan</h2>
+      {pilihan.length > 0 && (
+        <div className="mt-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Siklus program">
+          {['Semua', ...pilihan].map((s) => (
+            <button key={s} type="button" aria-pressed={siklus === s} onClick={() => setSiklus(s)}
+              className={`rounded-full px-4 py-1.5 text-sm font-medium ${siklus === s ? 'bg-brand-700 text-white' : 'bg-slate-100 hover:bg-slate-200'}`}>{s}</button>
+          ))}
+        </div>
+      )}
       {(status || !grup.length) && <p className="mt-8 text-center text-slate-500">{status || 'Belum ada program.'}</p>}
       {grup.map((g) => (
         <div key={g.nama} className={`mt-8 ${g.anak ? 'border-l-2 border-brand-100 pl-4' : ''}`}>
@@ -40,8 +65,13 @@ export function ProgramPublik({ institutions }) {
             {g.items.map((p) => (
               <li key={p.id} className="p-4">
                 <p className="font-semibold">{p.judul} <span className="ml-1 rounded-full bg-brand-100 px-2 py-0.5 text-xs text-brand-800">{p.status}</span></p>
-                <p className="text-xs text-slate-500">{[p.jenis, p.jadwal, p.periode, p.sasaran && `Sasaran: ${p.sasaran}`, p.penanggungJawab && `PJ: ${p.penanggungJawab}`].filter(Boolean).join(' | ')}</p>
+                <p className="text-xs text-slate-500">{[p.jenis, p.siklus, p.jadwal, p.periode, p.sasaran && `Sasaran: ${p.sasaran}`, p.penanggungJawab && `PJ: ${p.penanggungJawab}`].filter(Boolean).join(' | ')}</p>
                 {p.deskripsi && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{p.deskripsi}</p>}
+                {agenda(p.id).length > 0 && (
+                  <ul className="mt-2 space-y-1 border-l-2 border-brand-100 pl-3 text-sm">
+                    {agenda(p.id).map((a) => <li key={a.id}><b>{a.judul}</b> <span className="text-slate-500">{a.ket}</span></li>)}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>

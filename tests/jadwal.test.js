@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daftarNama, isJumat, jumatMendatang, kelompokProgram, susunGiliran, susunRawatib, validasiJumat, validasiRawatib } from '../lib/jadwal';
+import { daftarNama, isJumat, jumatMendatang, kelompokProgram, lembagaDariProgram, perluSinkron, rencanaMigrasi, siklusDari, susunGiliran, susunRawatib, validasiJumat, validasiRawatib } from '../lib/jadwal';
 
 describe('jadwal Jumat', () => {
   it('hanya menerima hari Jumat yang sah', () => {
@@ -36,5 +36,35 @@ describe('rawatib dan program', () => {
   it('mengelompokkan program yayasan lalu unit, menyembunyikan yang tidak tampil', () => {
     const g = kelompokProgram([{ judul: 'x', lembaga: 'TPQ' }, { judul: 'y' }, { judul: 'z', tampil: 'Tidak' }], [{ nama: 'TPQ', anak: true }]);
     expect(g.map((x) => x.nama)).toEqual(['Yayasan', 'TPQ']);
+  });
+});
+
+describe('keterkaitan program', () => {
+  const p = [{ id: 'p1', lembaga: 'TPQ' }];
+  it('kegiatan terhubung mengikuti lembaga program', () => {
+    expect(lembagaDariProgram({ programId: 'p1' }, p)).toEqual({ lembaga: 'TPQ' });
+    expect(lembagaDariProgram({ programId: '' }, p)).toEqual({});
+    expect(perluSinkron(p, [{ id: 'a', programId: 'p1', lembaga: '' }, { id: 'b', programId: 'p1', lembaga: 'TPQ' }, { id: 'c' }]))
+      .toEqual([{ id: 'a', lembaga: 'TPQ' }]);
+  });
+});
+
+describe('migrasi dari rutin', () => {
+  it('siklus mengikuti frekuensi', () => {
+    expect(['mingguan', 'bulanan_3', 'hijriah_bulanan', 'hijriah_tahunan'].map(siklusDari)).toEqual(['Mingguan', 'Bulanan', 'Bulanan', 'Tahunan']);
+  });
+  it('menggabungkan rutin bernama sama, menautkan kegiatan cocok, dan aman diulang', () => {
+    const rutin = [{ id: 'r1', judul: 'Tahlil', frekuensi: 'mingguan' }, { id: 'r2', judul: ' tahlil ', frekuensi: 'mingguan' }];
+    const events = [{ id: 'e1', judul: 'Tahlil' }, { id: 'e2', judul: 'Lain' }];
+    const [g, ...sisa] = rencanaMigrasi([], rutin, events);
+    expect(sisa).toHaveLength(0);
+    expect(g).toMatchObject({ programId: '', siklus: 'Mingguan', rutinIds: ['r1', 'r2'], eventIds: ['e1'] });
+    const p = [{ id: 'p', judul: 'Tahlil', siklus: 'Mingguan' }];
+    const tertautSemua = (l) => l.map((x) => ({ ...x, programId: 'p' }));
+    expect(rencanaMigrasi(p, tertautSemua(rutin), tertautSemua(events.slice(0, 1)))).toEqual([]);
+  });
+  it('mengisi siklus program lama dari rutin yang terhubung', () => {
+    const [g] = rencanaMigrasi([{ id: 'p', judul: 'Haul' }], [{ id: 'r', judul: 'Haul Akbar', programId: 'p', frekuensi: 'hijriah_tahunan' }]);
+    expect(g).toMatchObject({ programId: 'p', siklus: 'Tahunan', isiSiklus: true });
   });
 });
